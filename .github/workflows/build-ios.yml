@@ -29,6 +29,30 @@ jobs:
         working-directory: ios
         run: pod install
 
+      - name: Create Env.xcconfig
+        run: |
+          mkdir -p ios/Config
+          cat > ios/Config/Env.xcconfig << 'EOL'
+          // Placeholder values: Google sign-in is not used in this build.
+          GOOGLE_WEB_CLIENT_ID = placeholder
+          REVERSED_GOOGLE_IOS_CLIENT_ID = com.googleusercontent.apps.placeholder
+          EOL
+
+      - name: Create .env file
+        run: |
+          cat > .env << 'EOL'
+          FIREBASE_FUNCTIONS_URL=
+          SUPABASE_URL=
+          SUPABASE_ANON_KEY=
+          PALSHUB_API_BASE_URL=
+          APP_URL=pocketpal://app
+          ENABLE_PALSHUB_INTEGRATION=false
+          ENABLE_AUTHENTICATION=false
+          ENABLE_OFFLINE_MODE=true
+          GOOGLE_IOS_CLIENT_ID=
+          GOOGLE_WEB_CLIENT_ID=
+          EOL
+
       - name: Build app (no signing)
         run: |
           set -o pipefail
