@@ -42,7 +42,15 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            build 2>&1 | tee xcodebuild.log
+
+      - name: Show build errors
+        if: failure()
+        run: |
+          echo "=== ERRORS ==="
+          grep -n -E "error:|fatal error|BUILD FAILED|failed with a nonzero" xcodebuild.log | head -40 || true
+          echo "=== LAST 40 LINES ==="
+          tail -n 40 xcodebuild.log || true
 
       - name: Package unsigned IPA
         run: |
