@@ -19,12 +19,6 @@ jobs:
           node-version-file: .nvmrc
           cache: yarn
 
-      - name: Set up Ruby and Bundler
-        uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: "3.3"
-          bundler-cache: true
-
       - name: Install JS dependencies
         run: yarn install --frozen-lockfile
 
@@ -33,7 +27,7 @@ jobs:
 
       - name: Install CocoaPods dependencies
         working-directory: ios
-        run: bundle exec pod install
+        run: pod install
 
       - name: Build app (no signing)
         run: |
