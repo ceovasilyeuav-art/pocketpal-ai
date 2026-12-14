@@ -5,6 +5,7 @@ workflows:
     max_build_duration: 120
     environment:
       node: '22.21.0'
+      NODE_OPTIONS: --max-old-space-size=8192
       xcode: '26.6'
       cocoapods: default
       vars:
