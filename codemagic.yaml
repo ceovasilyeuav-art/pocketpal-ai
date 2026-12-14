@@ -1,0 +1,96 @@
+workflows:
+  ios-unsigned:
+    name: Shogun AI iOS (unsigned)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      node: '22.21.0'
+      xcode: '26.6'
+      cocoapods: default
+      vars:
+        NEW_ID: com.vasilek.shogun
+    scripts:
+      - name: Install JS dependencies
+        script: |
+          yarn install --frozen-lockfile
+      - name: Download Metal Toolchain
+        script: |
+          xcodebuild -downloadComponent MetalToolchain || true
+      - name: Install CocoaPods
+        script: |
+          cd ios && pod install
+      - name: Create Env.xcconfig
+        script: |
+          mkdir -p ios/Config
+          cat > ios/Config/Env.xcconfig << 'EOL'
+          GOOGLE_WEB_CLIENT_ID = placeholder
+          REVERSED_GOOGLE_IOS_CLIENT_ID = com.googleusercontent.apps.placeholder
+          EOL
+      - name: Create .env
+        script: |
+          cat > .env << 'EOL'
+          FIREBASE_FUNCTIONS_URL=
+          SUPABASE_URL=
+          SUPABASE_ANON_KEY=
+          PALSHUB_API_BASE_URL=
+          APP_URL=pocketpal://app
+          ENABLE_PALSHUB_INTEGRATION=false
+          ENABLE_AUTHENTICATION=false
+          ENABLE_OFFLINE_MODE=true
+          GOOGLE_IOS_CLIENT_ID=
+          GOOGLE_WEB_CLIENT_ID=
+          EOL
+      - name: Create GoogleService-Info.plist
+        script: |
+          cat > ios/GoogleService-Info.plist << EOL
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+          <key>API_KEY</key><string>secret~+removed</string>
+          <key>GCM_SENDER_ID</key><string>123456789012</string>
+          <key>PLIST_VERSION</key><string>1</string>
+          <key>BUNDLE_ID</key><string>${NEW_ID}</string>
+          <key>PROJECT_ID</key><string>placeholder-project</string>
+          <key>STORAGE_BUCKET</key><string>placeholder-project.appspot.com</string>
+          <key>IS_ADS_ENABLED</key><false/>
+          <key>IS_ANALYTICS_ENABLED</key><false/>
+          <key>IS_APPINVITE_ENABLED</key><false/>
+          <key>IS_GCM_ENABLED</key><false/>
+          <key>IS_SIGNIN_ENABLED</key><false/>
+          <key>GOOGLE_APP_ID</key><string>1:123456789012:ios:0123456789abcdef012345</string>
+          </dict>
+          </plist>
+          EOL
+      - name: Apply Shogun AI branding
+        script: |
+          perl -pi -e 's/PRODUCT_BUNDLE_IDENTIFIER = ai\.pocketpal;/PRODUCT_BUNDLE_IDENTIFIER = $ENV{NEW_ID};/g' ios/PocketPal.xcodeproj/project.pbxproj
+          for f in ios/PocketPal/*.entitlements; do
+            [ -f "$f" ] && perl -pi -e 's/ai\.pocketpal/$ENV{NEW_ID}/g' "$f"
+          done
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'Shogun AI'" ios/PocketPal/Info.plist
+          echo "=== AFTER BRANDING ==="
+          grep -o 'PRODUCT_BUNDLE_IDENTIFIER = [^;]*' ios/PocketPal.xcodeproj/project.pbxproj | sort | uniq -c
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" ios/PocketPal/Info.plist
+      - name: Build app (no signing)
+        script: |
+          set -o pipefail
+          xcodebuild \
+            -workspace ios/PocketPal.xcworkspace \
+            -scheme PocketPal \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee xcodebuild.log
+      - name: Package unsigned IPA
+        script: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/PocketPal.app Payload/
+          zip -r -y ShogunAI-unsigned.ipa Payload
+          ls -lh ShogunAI-unsigned.ipa
+    artifacts:
+      - ShogunAI-unsigned.ipa
