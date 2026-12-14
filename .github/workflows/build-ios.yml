@@ -9,6 +9,7 @@ jobs:
     timeout-minutes: 120
     env:
       NODE_OPTIONS: --max-old-space-size=8192
+      NEW_ID: com.vasilek.shogun
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -55,7 +56,7 @@ jobs:
 
       - name: Create placeholder GoogleService-Info.plist
         run: |
-          cat > ios/GoogleService-Info.plist << 'EOL'
+          cat > ios/GoogleService-Info.plist << EOL
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -67,7 +68,7 @@ jobs:
             <key>PLIST_VERSION</key>
             <string>1</string>
             <key>BUNDLE_ID</key>
-            <string>com.pocketpalai</string>
+            <string>${NEW_ID}</string>
             <key>PROJECT_ID</key>
             <string>placeholder-project</string>
             <key>STORAGE_BUCKET</key>
@@ -87,6 +88,17 @@ jobs:
           </dict>
           </plist>
           EOL
+
+      - name: Apply Shogun AI branding
+        run: |
+          perl -pi -e 's/PRODUCT_BUNDLE_IDENTIFIER = ai\.pocketpal;/PRODUCT_BUNDLE_IDENTIFIER = $ENV{NEW_ID};/g' ios/PocketPal.xcodeproj/project.pbxproj
+          for f in ios/PocketPal/*.entitlements; do
+            [ -f "$f" ] && perl -pi -e 's/ai\.pocketpal/$ENV{NEW_ID}/g' "$f"
+          done
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'Shogun AI'" ios/PocketPal/Info.plist
+          echo "=== AFTER BRANDING ==="
+          grep -o 'PRODUCT_BUNDLE_IDENTIFIER = [^;]*' ios/PocketPal.xcodeproj/project.pbxproj | sort | uniq -c
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" ios/PocketPal/Info.plist
 
       - name: Build app (no signing)
         run: |
@@ -115,10 +127,10 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/PocketPal.app Payload/
-          zip -r -y PocketPal-unsigned.ipa Payload
+          zip -r -y ShogunAI-unsigned.ipa Payload
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: PocketPal-unsigned-ipa
-          path: PocketPal-unsigned.ipa
+          name: ShogunAI-unsigned-ipa
+          path: ShogunAI-unsigned.ipa
