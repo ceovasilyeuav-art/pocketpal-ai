@@ -1,0 +1,22 @@
+name: Inspect iOS branding
+
+on:
+  workflow_dispatch:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show bundle IDs and names
+        run: |
+          echo "=== BUNDLE IDS ==="
+          grep -o 'PRODUCT_BUNDLE_IDENTIFIER = [^;]*' ios/PocketPal.xcodeproj/project.pbxproj | sort | uniq -c
+          echo "=== PRODUCT NAME / DISPLAY NAME ==="
+          grep -o -E '(PRODUCT_NAME|INFOPLIST_KEY_CFBundleDisplayName) = [^;]*' ios/PocketPal.xcodeproj/project.pbxproj | sort | uniq -c
+          echo "=== Info.plist names ==="
+          grep -n -A1 -E 'CFBundleDisplayName|CFBundleName' ios/PocketPal/Info.plist || true
+          echo "=== Entitlements ==="
+          cat ios/PocketPal/*.entitlements 2>/dev/null || echo "no entitlements file"
