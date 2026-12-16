@@ -62,6 +62,9 @@ import {
 import PalsScreen from './src/screens/PalsScreen';
 import {OnboardingStack} from './src/screens/OnboardingScreens';
 
+// === ДОБАВЛЕНО ===
+import MyAIStudioScreen from './src/screens/MyAIStudioScreen';
+
 // Check if app is in debug mode
 const isDebugMode = __DEV__;
 
@@ -83,11 +86,6 @@ const DeepLinkHandler = () => {
 // Branches between the OnboardingStack (first-launch flow) and the main
 // Drawer.Navigator. Both children mount under the same provider tree —
 // switching does NOT remount providers above this point.
-//
-// The hydration check is belt-and-suspenders. AppWithMigrationWrapper
-// already gates render on `isHydrated(uiStore)`, but reading the same
-// observable here keeps the contract local and survives refactors of the
-// outer gate.
 type SwitchPointProps = {drawer: React.ReactNode};
 const SwitchPoint: React.FC<SwitchPointProps> = observer(({drawer}) => {
   if (!isHydrated(uiStore)) {
@@ -110,15 +108,10 @@ const App = observer(() => {
     initLocale(uiStore.language);
   }, []);
 
-  // Initialize TTS store (memory gate + AppState/session listeners).
-  // Fire-and-forget: `init()` is idempotent and swallows its own errors.
+  // Initialize TTS store
   React.useEffect(() => {
-    ttsStore.init().catch(() => {
-      // init() swallows its own errors; catch to satisfy no-floating-promises.
-    });
-    asrStore.init().catch(() => {
-      // init() swallows its own errors; catch to satisfy no-floating-promises.
-    });
+    ttsStore.init().catch(() => {});
+    asrStore.init().catch(() => {});
   }, []);
 
   React.useEffect(() => {
@@ -142,6 +135,7 @@ const App = observer(() => {
                     <SwitchPoint
                       drawer={
                         <Drawer.Navigator
+                          initialRouteName="MyAIStudio"
                           screenOptions={{
                             headerLeft: () => <HeaderLeft />,
                             drawerStyle: {
@@ -157,6 +151,17 @@ const App = observer(() => {
                           drawerContent={props => (
                             <SidebarContent {...props} />
                           )}>
+                          
+                          {/* === ГЛАВНЫЙ ЭКРАН === */}
+                          <Drawer.Screen
+                            name="MyAIStudio"
+                            component={MyAIStudioScreen}
+                            options={{
+                              headerShown: false,
+                              title: 'MyAI Studio',
+                            }}
+                          />
+
                           <Drawer.Screen
                             name={ROUTES.CHAT}
                             component={gestureHandlerRootHOC(ChatScreen)}
@@ -207,7 +212,6 @@ const App = observer(() => {
                             }}
                           />
 
-                          {/* Only show Dev Tools screen in debug mode */}
                           {isDebugMode && (
                             <Drawer.Screen
                               name={ROUTES.DEV_TOOLS}
@@ -219,14 +223,6 @@ const App = observer(() => {
                             />
                           )}
 
-                          {/*
-                      E2E-only deep-link-driven benchmark matrix runner.
-                      Hidden from the drawer sidebar via
-                      drawerItemStyle:{display:'none'}; reachable only by
-                      the deep link pocketpal://e2e/benchmark in the e2e
-                      flavor build (see useDeepLinking cold-launch effect
-                      and android/app/src/e2e/AndroidManifest.xml).
-                    */}
                           {__E2E__ && (
                             <Drawer.Screen
                               name={ROUTES.BENCHMARK_RUNNER}
@@ -290,14 +286,6 @@ const createStyles = (theme: Theme) =>
     },
   });
 
-// Neutral background-only hold, rendered until mobx-persist-store has
-// loaded UIStore from AsyncStorage. It is a single full-screen View whose
-// only meaningful property is backgroundColor, resolved from the system
-// color scheme. Deliberately carries NO branding, NO Text, NO
-// SafeAreaProvider, NO insets, and NO spinner: a flat colored View has
-// nothing to match against either native launch surface (iOS has a branded
-// storyboard, Android has no native launch screen), so it cannot diverge
-// from native on any axis and reads simply as "app launching".
 const splashStyles = StyleSheet.create({
   light: {flex: 1, backgroundColor: '#ffffff'},
   dark: {flex: 1, backgroundColor: '#000000'},
@@ -314,15 +302,6 @@ const HydrationHold = () => (
   />
 );
 
-// Wrap the App component with AppWithMigration to show migration UI when
-// needed. Gates the first render of any theme-consuming subtree on
-// mobx-persist-store hydration so persisted `language` and `colorScheme`
-// are observed on first paint.
-//
-// The gate must wrap App itself (App calls useTheme() BEFORE <PaperProvider>
-// mounts), so AppWithMigrationWrapper — which sits above App and has no
-// theme dependency — is the chosen host. While unhydrated it renders the
-// neutral background-only hold above.
 const AppWithMigrationWrapper = observer(() => {
   if (!isHydrated(uiStore)) {
     return <HydrationHold />;
