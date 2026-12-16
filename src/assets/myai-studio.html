@@ -613,6 +613,7 @@ var MODEL_MIGRATION = {
 
 var PASTE_LIMIT = 3000;
 var API_TIMEOUT_MS = 90000;
+function getTimeoutSec() { var v = +(state && state.settings && state.settings.timeoutSec); return v >= 30 ? v : 180; }
 
 var DEFAULT_SETTINGS = {
   appName: 'MyAI Studio',
@@ -628,6 +629,8 @@ var DEFAULT_SETTINGS = {
   notifications: false,
   compressOld: false,
   selectedModel: 'openrouter/free',
+  selectedProviderId: '',
+  timeoutSec: 180,
   effort: 'medium',
   systemPrompt: 'Ты senior full-stack разработчик и дизайнер документов. Когда пользователь просит создать сайт, интерфейс CRM, калькулятор или макет документа/счёта для PDF — всегда выдавай единый самодостаточный HTML-файл (с встроенными CSS и JS внутри) в блоке ```html ... ```, чтобы его можно было сразу запустить и протестировать в окне предпросмотра.',
   fileMax: 150000,
@@ -882,9 +885,8 @@ function loadState() {
   if (MODEL_MIGRATION[state.settings.selectedModel]) {
     state.settings.selectedModel = MODEL_MIGRATION[state.settings.selectedModel];
   }
-  if (!MODELS.some(function (x) { return x.id === state.settings.selectedModel; })) {
-    state.settings.selectedModel = 'openrouter/free';
-  }
+  if (!state.settings.selectedModel) state.settings.selectedModel = 'openrouter/free';
+  if (typeof state.settings.selectedProviderId !== 'string') state.settings.selectedProviderId = '';
   if (!state.providers.length) {
     state.providers = [{
       id: 'p1',
@@ -1485,9 +1487,11 @@ async function sendMessage() {
 async function chatRequest(provider, model, messages, temp, maxTokens) {
   var controller = new AbortController();
   currentAbortController = controller;
+  var timedOut = false;
   var timeoutId = setTimeout(function () {
+    timedOut = true;
     controller.abort();
-  }, API_TIMEOUT_MS);
+  }, getTimeoutSec() * 1000);
 
   var headers = {
     'Content-Type': 'application/json',
@@ -1524,7 +1528,11 @@ async function chatRequest(provider, model, messages, temp, maxTokens) {
   } catch (err) {
     clearTimeout(timeoutId);
     if (err.name === 'AbortError') {
-      throw new Error('Таймаут запроса (90 сек). Попробуй ещё раз или выбери более быструю модель.');
+      var host = provider.url;
+      try { host = new URL(provider.url).host; } catch (e) {}
+      throw new Error(timedOut
+        ? 'Таймаут запроса (' + getTimeoutSec() + ' сек): ' + model + ' @ ' + host + '. Подними таймаут в Настройки → Модели или выбери модель побыстрее.'
+        : 'Запрос остановлен');
     }
     throw err;
   } finally {
@@ -1643,7 +1651,7 @@ async function callAI() {
     return;
   }
 
-  var provider = providers.find(function (p) { return p.key; }) || providers[0];
+  var provider = resolveProvider(s.selectedProviderId, s.selectedModel, providers) || providers[0];
   if (!provider.key) {
     chat.messages.push({
       role: 'ai',
@@ -1661,7 +1669,7 @@ async function callAI() {
   show();
   document.getElementById('sendBtn').disabled = true;
 
-  var models = [s.selectedModel].concat(FALLBACK_MODELS).filter(function (v, i, a) {
+  var models = [s.selectedModel].concat(isOR(provider) ? FALLBACK_MODELS : []).filter(function (v, i, a) {
     return a.indexOf(v) === i;
   });
   var reply = null;
@@ -1868,6 +1876,7 @@ async function callAI() {
 
 function getFriendlyError(err) {
   var msg = (err && err.message) || 'Неизвестная ошибка';
+  if (msg.includes('Таймаут')) return '⏳ ' + msg;
   if (msg.includes('429') || msg.toLowerCase().includes('rate limit')) {
     return '⏱ Лимит исчерпан. Бесплатный тариф OpenRouter даёт 50 запросов в день. Подожди пару минут или вложи $10 в баланс (лимит вырастет до 1000/день). Добавь второй провайдер в Настройках — приложение само переключится.';
   }
@@ -1882,9 +1891,6 @@ function getFriendlyError(err) {
   }
   if (msg.includes('400')) {
     return '❌ Запрос слишком большой. Попробуй начать новый чат или снизь лимит файла в настройках.';
-  }
-  if (msg.includes('Таймаут')) {
-    return '⏳ ' + msg;
   }
   return '❌ Ошибка провайдера: ' + msg + '. Нажми "↻ Ещё раз" под сообщением.';
 }
@@ -2234,6 +2240,7 @@ function openSettingsMain() {
 }
 
 function openSettingsCat(cat) {
+  _lastCat = cat;
   closeAllModals();
   var titles = {
     models: 'Модели и AI',
@@ -2260,7 +2267,7 @@ function openSettingsCat(cat) {
       '<button class="btn btn-secondary btn-block" onclick="addProvider()" style="margin:12px 0;">+ Добавить провайдер</button>' +
       '<div style="font-size:11px;color:var(--text-mute);text-transform:uppercase;letter-spacing:1px;margin:20px 0 12px;">Параметры</div>' +
       '<div class="form-group"><label class="form-label">Модель по умолчанию</label>' +
-      '<select class="form-input" id="selModel" onchange="state.settings.selectedModel=this.value;saveState();updateHeaderModel();">' + modelOpts + '</select></div>' +
+      modelPickerHtml(currentDefaultRef(), { id: 'selModel', onchange: 'onDefaultPick(this)', orch: true }) + '<div style="font-size:11px;color:var(--text-mute);margin-top:6px;">Модели подтягиваются с серверов провайдеров (кнопка ⟳ в карточке). Выбор «Оркестр» включает режим из нескольких моделей.</div></div>' +
       '<div class="form-group"><label class="form-label">Усилие (temperature)</label>' +
       '<select class="form-input" id="selEffort" onchange="state.settings.effort=this.value;saveState();">' +
       '<option value="low">Низкое — точные ответы</option>' +
@@ -2268,36 +2275,26 @@ function openSettingsCat(cat) {
       '<option value="high">Высокое — креатив</option></select></div>' +
       '<div class="form-group"><label class="form-label">Контекст (последних сообщений)</label>' +
       '<input type="number" class="form-input" id="inpLimit" value="' + state.settings.historyLimit + '" min="2" max="30" onchange="state.settings.historyLimit=+this.value;saveState();"></div>' +
+      '<div class="form-group"><label class="form-label">Таймаут одного запроса, сек (для моделей с рассуждением — 300)</label>' +
+      '<input type="number" class="form-input" min="30" max="900" value="' + getTimeoutSec() + '" onchange="state.settings.timeoutSec=Math.max(30,Math.min(900,+this.value||180));saveState();"></div>' +
       '<div class="form-group"><label class="form-label">Лимит файла, символов <span id="fileMaxLbl" style="color:var(--text-mute);margin-left:6px;"></span></label>' +
       '<input type="range" id="fileMaxRange" min="10000" max="400000" step="10000" value="' + Math.min(getFileMax(), 400000) + '" style="width:100%;accent-color:var(--accent);" oninput="setFileMax(this.value,\'range\')">' +
       '<input type="number" class="form-input" id="fileMaxNum" value="' + getFileMax() + '" min="5000" max="1000000" step="5000" style="margin-top:8px;" onchange="setFileMax(this.value,\'num\')"></div>' +
       '<button class="btn btn-secondary btn-block" onclick="openRegistry()" style="margin-top:12px;">📊 Реестр моделей</button>';
     renderProvidersList();
-    document.getElementById('selModel').value = state.settings.selectedModel;
+    autoLoadModels();
     document.getElementById('selEffort').value = state.settings.effort;
     setFileMax(getFileMax(), 'init');
   } else if (cat === 'orchestra') {
     var orch = state.settings.orchestra;
     var rolesHtml = orch.roles.map(function (role, ri) {
-      var modelOpts = MODELS.map(function (m) {
-        return '<option value="' + escapeAttr(m.id) + '"' + (role.model === m.id ? ' selected' : '') + '>' + escapeHtml(m.name) + '</option>';
-      }).join('');
-      (orch.customModels || []).forEach(function (cm) {
-        modelOpts += '<option value="' + escapeAttr(cm) + '"' + (role.model === cm ? ' selected' : '') + '>' + escapeHtml(cm) + '</option>';
-      });
-      modelOpts += '<option value="__custom__">✎ Своя модель…</option>';
+      var modelPick = modelPickerHtml(refKey(role.providerId, role.model), { id: 'orchModel_' + ri, onchange: 'onRolePick(' + ri + ',this)' });
       return '<div style="background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:12px;">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
           '<div style="font-weight:600;font-size:14px;">' + escapeHtml(role.title) + '</div>' +
           '<div class="toggle ' + (role.enabled ? 'on' : '') + '" onclick="toggleOrchestraRole(' + ri + ',this)"></div>' +
         '</div>' +
-        '<div class="form-group"><label class="form-label">Модель</label>' +
-          '<select class="form-input" id="orchModel_' + ri + '" onchange="onOrchestraModelChange(' + ri + ',this)">' + modelOpts + '</select>' +
-          '<div id="orchCustomWrap_' + ri + '" style="display:none;margin-top:8px;">' +
-            '<input class="form-input" id="orchCustomId_' + ri + '" placeholder="ID модели, напр. anthropic/claude-3.5-sonnet">' +
-            '<button class="btn btn-secondary" style="margin-top:6px;font-size:12px;" onclick="addCustomOrchestraModel(' + ri + ')">В список</button>' +
-          '</div>' +
-        '</div>' +
+        '<div class="form-group"><label class="form-label">Модель</label>' + modelPick + '</div>' +
         '<div class="form-group"><label class="form-label">Промпт роли</label>' +
           '<textarea class="form-input" rows="3" onchange="state.settings.orchestra.roles[' + ri + '].prompt=this.value;saveState();">' + escapeHtml(role.prompt) + '</textarea>' +
         '</div>' +
@@ -2311,6 +2308,7 @@ function openSettingsCat(cat) {
         '<input type="number" class="form-input" min="1" max="3" value="' + orch.maxRounds + '" onchange="state.settings.orchestra.maxRounds=Math.max(1,Math.min(3,+this.value||2));saveState();"></div>' +
       '<div style="font-size:11px;color:var(--text-mute);text-transform:uppercase;letter-spacing:1px;margin:20px 0 12px;">Роли</div>' +
       rolesHtml;
+    autoLoadModels();
   } else if (cat === 'personal') {
 
     var dk = state.settings.theme === 'dark' && !state.settings.autoTheme ? 'on' : '';
@@ -2414,28 +2412,25 @@ function renderProvidersList() {
       '<button class="btn btn-secondary" style="padding:4px 8px;font-size:11px;" onclick="editProvider(' + i + ')">✎</button>' +
       '<button class="btn btn-danger" style="padding:4px 8px;font-size:11px;" onclick="deleteProvider(' + i + ')">✕</button>' +
       '</div></div>' +
-      '<div style="font-size:11px;color:var(--text-mute);font-family:var(--mono);">' + escapeHtml(p.model) + '</div></div>';
+      providerModelRowHtml(p, i) + '</div>';
   }).join('');
 }
 
 async function addProvider() {
-  var name = await showInputModal({ title: 'Название провайдера', placeholder: 'OpenRouter' });
+  var name = await showInputModal({ title: 'Название провайдера', placeholder: 'OpenRouter / Groq / Gemini' });
   if (!name) return;
-  var url = await showInputModal({ title: 'URL API', value: 'https://openrouter.ai/api/v1/chat/completions' });
+  var url = await showInputModal({ title: 'URL API (можно без /chat/completions)', value: 'https://openrouter.ai/api/v1' });
   if (!url) return;
-  var key = await showInputModal({ title: 'API ключ', placeholder: 'sk-or-...' });
-  var model = await showInputModal({ title: 'Модель', value: 'openrouter/free' });
-  state.providers.push({
-    id: 'p' + Date.now(),
-    name: name,
-    key: key || '',
-    url: url,
-    model: model || 'openrouter/free',
-    enabled: true
-  });
+  var key = await showInputModal({ title: 'API ключ', placeholder: 'sk-...' });
+  var p = { id: 'p' + Date.now(), name: name, key: key || '', url: normUrl(url), model: '', models: [], enabled: true };
+  state.providers.push(p);
   saveState();
   renderProvidersList();
-  toast('Провайдер добавлен', 'success');
+  var n = await fetchProviderModels(state.providers.length - 1, true);
+  if (!p.model) p.model = (p.models.find(function (m) { return m.free; }) || p.models[0] || { id: isOR(p) ? 'openrouter/free' : '' }).id;
+  saveState();
+  renderProvidersList();
+  toast(n ? 'Провайдер добавлен, моделей: ' + n : 'Добавлен. Список не загрузился — выбери «Своя модель»', n ? 'success' : '');
 }
 
 async function editProvider(i) {
@@ -2447,7 +2442,7 @@ async function editProvider(i) {
   var model = await showInputModal({ title: 'Модель', value: p.model });
   state.providers[i] = Object.assign({}, p, {
     name: name,
-    url: url || p.url,
+    url: normUrl(url || p.url),
     key: key !== null ? key : p.key,
     model: model || p.model
   });
@@ -2665,18 +2660,149 @@ function toggleNotif(el) {
 }
 
 function updateHeaderModel() {
+  if (state.settings.orchestra && state.settings.orchestra.enabled) { document.getElementById('headerModel').textContent = 'Оркестр'; return; }
   var id = state.settings.selectedModel || 'openrouter/free';
   document.getElementById('headerModel').textContent =
     id === 'openrouter/free' ? 'Авто' : id.split('/').pop().replace(':free', '').slice(0, 12);
 }
 
 /* ===================== SEARCH ===================== */
+/* ===================== PROVIDERS / MODEL PICKERS (v6.2) ===================== */
+var _lastCat = '';
+var _modelsTried = {};
+function isOR(p) { return !!p && /openrouter\.ai/i.test(p.url || ''); }
+function enabledProviders() { return state.providers.filter(function (p) { return p.enabled; }); }
+function baseUrl(u) { return String(u || '').trim().replace(/\/chat\/completions\/?$/, '').replace(/\/+$/, ''); }
+function normUrl(u) { return baseUrl(u) + '/chat/completions'; }
+function resolveProvider(pid, model, list, fallback) {
+  var all = list || enabledProviders();
+  if (pid) { var x = all.find(function (p) { return p.id === pid; }); if (x) return x; }
+  if (/:free$/.test(model || '') || /^openrouter\//.test(model || '')) {
+    var o = all.find(function (p) { return isOR(p) && p.key; }); if (o) return o;
+  }
+  return all.find(function (p) { return p.key; }) || all[0] || fallback || null;
+}
+function refKey(pid, mid) { return (pid || '') + '::' + (mid || ''); }
+function parseRef(v) { v = String(v); var i = v.indexOf('::'); return i < 0 ? { pid: '', model: v } : { pid: v.slice(0, i), model: v.slice(i + 2) }; }
+function currentDefaultRef() { var s = state.settings; return (s.orchestra && s.orchestra.enabled) ? '__orch__' : refKey(s.selectedProviderId, s.selectedModel); }
+
+function modelPickerHtml(curRef, o) {
+  var seen = {};
+  function opt(ref, label) { if (seen[ref]) return ''; seen[ref] = 1; return '<option value="' + escapeAttr(ref) + '"' + (ref === curRef ? ' selected' : '') + '>' + escapeHtml(label) + '</option>'; }
+  var out = '';
+  if (o.orch) out += '<optgroup label="🎼 Оркестр"><option value="__orch__"' + (curRef === '__orch__' ? ' selected' : '') + '>🎼 Оркестр — несколько моделей</option></optgroup>';
+  var free = '';
+  MODELS.forEach(function (m) { free += opt(refKey('', m.id), m.name); });
+  state.providers.forEach(function (p) { if (isOR(p)) (p.models || []).forEach(function (m) { if (m.free) free += opt(refKey('', m.id), '🆓 ' + m.id); }); });
+  out += '<optgroup label="🆓 Бесплатные модели">' + free + '</optgroup>';
+  state.providers.forEach(function (p) {
+    var g = '';
+    if (p.model && !(isOR(p) && (/:free$/.test(p.model) || p.model === 'openrouter/free'))) g += opt(refKey(p.id, p.model), p.model);
+    (p.models || []).forEach(function (m) { if (!(isOR(p) && m.free)) g += opt(refKey(p.id, m.id), m.id); });
+    if (g) out += '<optgroup label="' + escapeAttr(p.name + (p.enabled ? '' : ' (выкл)')) + '">' + g + '</optgroup>';
+  });
+  var legacy = '';
+  ((state.settings.orchestra || {}).customModels || []).forEach(function (cm) { legacy += opt(refKey('', cm), cm); });
+  if (legacy) out += '<optgroup label="Свои">' + legacy + '</optgroup>';
+  var extra = (curRef && curRef !== '__orch__' && !seen[curRef]) ? opt(curRef, parseRef(curRef).model) : '';
+  out += '<optgroup label="Другое"><option value="__custom__">✎ Своя модель…</option></optgroup>';
+  return '<select class="form-input" id="' + o.id + '" onchange="' + o.onchange + '">' + extra + out + '</select>';
+}
+
+async function pickCustomModel() {
+  var id = await showInputModal({ title: 'ID модели', placeholder: 'например anthropic/claude-sonnet-4.5' });
+  if (!id) return null;
+  id = id.trim();
+  var list = enabledProviders(), p = list[0];
+  if (list.length > 1) {
+    var n = await showInputModal({ title: 'Провайдер: ' + list.map(function (x, i) { return (i + 1) + ' — ' + x.name; }).join(', '), value: '1' });
+    var k = parseInt(n, 10) - 1; if (list[k]) p = list[k];
+  }
+  if (!p) return refKey('', id);
+  p.models = p.models || [];
+  if (!p.models.some(function (m) { return m.id === id; })) p.models.push({ id: id, name: id, custom: true });
+  saveState();
+  return refKey(p.id, id);
+}
+async function onDefaultPick(sel) {
+  var v = sel.value, s = state.settings;
+  if (v === '__custom__') { v = await pickCustomModel(); if (!v) { openSettingsCat('models'); return; } }
+  if (v === '__orch__') { s.orchestra.enabled = true; saveState(); updateHeaderModel(); toast('Оркестр включён — выбери модели ролей'); openSettingsCat('orchestra'); return; }
+  var r = parseRef(v);
+  s.selectedProviderId = r.pid; s.selectedModel = r.model; s.orchestra.enabled = false;
+  saveState(); updateHeaderModel(); openSettingsCat('models');
+}
+async function onRolePick(ri, sel) {
+  var v = sel.value;
+  if (v === '__custom__') { v = await pickCustomModel(); if (!v) { openSettingsCat('orchestra'); return; } }
+  var r = parseRef(v), role = state.settings.orchestra.roles[ri];
+  role.providerId = r.pid; role.model = r.model;
+  saveState(); openSettingsCat('orchestra');
+}
+
+function providerModelRowHtml(p, i) {
+  var list = (p.models || []).slice().sort(function (a, b) { return (b.free ? 1 : 0) - (a.free ? 1 : 0) || a.id.localeCompare(b.id); });
+  var seen = {}, opts = '';
+  if (!p.model) opts += '<option value="" selected disabled>Выбери модель…</option>';
+  function add(id, label) { if (!id || seen[id]) return; seen[id] = 1; opts += '<option value="' + escapeAttr(id) + '"' + (id === p.model ? ' selected' : '') + '>' + escapeHtml(label || id) + '</option>'; }
+  if (p.model) add(p.model);
+  if (isOR(p)) add('openrouter/free', '🆓 openrouter/free (авто)');
+  list.forEach(function (m) { add(m.id, (m.free ? '🆓 ' : '') + m.id); });
+  opts += '<option value="__custom__">✎ Своя модель…</option>';
+  return '<div style="display:flex;gap:6px;align-items:center;"><select class="form-input" style="font-size:12px;padding:7px 8px;flex:1;min-width:0;" onchange="onProviderModelPick(' + i + ',this)">' + opts +
+    '</select><button class="btn btn-secondary" style="padding:6px 10px;font-size:12px;" onclick="fetchProviderModels(' + i + ')">⟳</button></div>' +
+    '<div style="font-size:10px;color:var(--text-mute);margin-top:4px;">Моделей в списке: ' + list.length + '</div>';
+}
+async function onProviderModelPick(i, sel) {
+  var p = state.providers[i];
+  if (sel.value === '__custom__') {
+    var id = await showInputModal({ title: 'ID модели', value: p.model || '' });
+    if (id) { id = id.trim(); p.models = p.models || []; if (!p.models.some(function (m) { return m.id === id; })) p.models.push({ id: id, name: id, custom: true }); p.model = id; }
+  } else p.model = sel.value;
+  saveState(); renderProvidersList();
+}
+async function fetchProviderModels(i, silent) {
+  var p = state.providers[i]; if (!p) return 0;
+  try {
+    var headers = {}; if (p.key) headers['Authorization'] = 'Bearer ' + p.key;
+    var res = await fetch(baseUrl(p.url) + '/models', { headers: headers });
+    var d = await res.json().catch(function () { return {}; });
+    if (!res.ok) throw new Error((d.error && d.error.message) || ('HTTP ' + res.status));
+    var arr = d.data || d.models || [];
+    if (!arr.length) throw new Error('пустой список');
+    var keep = (p.models || []).filter(function (m) { return m.custom; });
+    var got = arr.map(function (m) {
+      var id = String(m.id || m.name || '').replace(/^models\//, ''), pr = m.pricing || {};
+      return { id: id, name: m.name || id, free: /:free$/.test(id) || (pr.prompt !== undefined && +pr.prompt === 0 && +pr.completion === 0) };
+    }).filter(function (m) { return m.id; });
+    var ids = {}; got.forEach(function (m) { ids[m.id] = 1; });
+    p.models = got.concat(keep.filter(function (m) { return !ids[m.id]; }));
+    saveState(); renderProvidersList();
+    if (!silent) toast('Моделей: ' + got.length, 'success');
+    return got.length;
+  } catch (e) {
+    if (!silent) toast('Список не загрузился: ' + ((e && e.message) || 'ошибка'), 'error');
+    return 0;
+  }
+}
+function autoLoadModels() {
+  state.providers.forEach(function (p, i) {
+    if (p.enabled && !(p.models && p.models.length) && !_modelsTried[p.id]) {
+      _modelsTried[p.id] = 1;
+      fetchProviderModels(i, true).then(function (n) {
+        if (n && (_lastCat === 'models' || _lastCat === 'orchestra') && document.getElementById('settingsModal').classList.contains('show')) openSettingsCat(_lastCat);
+      });
+    }
+  });
+}
+
 /* ===================== ORCHESTRA ===================== */
 function toggleOrchestraEnabled(el) {
   state.settings.orchestra.enabled = !state.settings.orchestra.enabled;
   el.classList.toggle('on', state.settings.orchestra.enabled);
   saveState();
   toast(state.settings.orchestra.enabled ? 'Оркестр включён' : 'Оркестр выключен');
+  updateHeaderModel();
 }
 
 function toggleOrchestraRole(ri, el) {
@@ -2711,14 +2837,15 @@ async function testOrchestraRole(ri) {
   var role = state.settings.orchestra.roles[ri];
   var providers = state.providers.filter(function (p) { return p.enabled && p.key; });
   if (!providers.length) return toast('Нет API-ключа', 'error');
-  var provider = providers[0];
+  var provider = resolveProvider(role.providerId, role.model, providers, providers[0]);
   toast('Проверяю ' + role.title + '…');
+  var t0 = Date.now();
   try {
     var r = await chatRequest(provider, role.model, [
       { role: 'system', content: role.prompt },
       { role: 'user', content: 'Ответь одним словом: ок' }
     ], 0.2, 32);
-    toast(role.title + ': ' + String(r.content || '').slice(0, 40), 'success');
+    toast(role.title + ': ' + String(r.content || '').slice(0, 40) + ' · ' + ((Date.now() - t0) / 1000).toFixed(1) + ' с', 'success');
   } catch (err) {
     var msg = (err && err.message) || 'ошибка';
     if (msg.indexOf('404') !== -1) msg = 'Неверный ID модели';
@@ -2748,14 +2875,15 @@ function parseOrchestraJson(text) {
 
 async function orchestraRequest(provider, role, messages, temp, maxTokens) {
   var model = (role && role.model) || 'openrouter/free';
+  var prov = resolveProvider(role && role.providerId, model, null, provider) || provider;
   var roleName = (role && role.title) ? role.title.split(' ')[0] : 'Роль';
-  var models = [model].concat(FALLBACK_MODELS).filter(function (v, i, a) {
+  var models = [model].concat(isOR(prov) ? FALLBACK_MODELS : []).filter(function (v, i, a) {
     return a.indexOf(v) === i;
   });
   var lastErr = null;
   for (var i = 0; i < models.length; i++) {
     try {
-      var res = await chatRequest(provider, models[i], messages, temp || 0.4, maxTokens || 4096);
+      var res = await chatRequest(prov, models[i], messages, temp || 0.4, maxTokens || 4096);
       if (i > 0) toast(roleName + ': переключился на ' + models[i].split('/').pop(), 'success');
       return res;
     } catch (err) {
@@ -2763,7 +2891,8 @@ async function orchestraRequest(provider, role, messages, temp, maxTokens) {
       if (err.fatal) break;
     }
   }
-  throw lastErr || new Error('Все модели недоступны');
+  if (lastErr) lastErr.message = roleName + ' · ' + model + ': ' + lastErr.message;
+  throw lastErr || new Error(roleName + ': все модели недоступны');
 }
 
 async function runOrchestra(chat, provider, status) {
