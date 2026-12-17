@@ -166,7 +166,7 @@ header { display: flex; align-items: center; justify-content: space-between; pad
 .attach-preview img { height: 44px; border-radius: 6px; object-fit: cover; }
 .attach-name { font-size: 12px; color: var(--text-dim); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.bottom-nav { display: none; background: var(--surface); border-top: 1px solid var(--border); padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+.bottom-nav { display: flex; background: var(--surface); border-top: 1px solid var(--border); padding-bottom: max(6px, env(safe-area-inset-bottom)); }
 .bottom-nav-item { flex: 1; padding: 8px 4px; display: flex; flex-direction: column; align-items: center; gap: 3px; color: var(--text-mute); font-size: 10px; transition: var(--transition); }
 .bottom-nav-item.active { color: var(--accent); }
 .bottom-nav-item svg { width: 20px; height: 20px; }
@@ -259,6 +259,9 @@ textarea.form-input { resize: vertical; min-height: 80px; font-family: inherit; 
 @media (min-width: 769px) {
   .sidebar { position: relative; transform: translateX(0); }
   .sidebar-overlay { display: none !important; }
+  .bottom-nav { justify-content: center; }
+  .bottom-nav-item { flex: 0 1 140px; cursor: pointer; }
+  .bottom-nav-item:hover { color: var(--text); }
 }
 @media (max-width: 768px) {
   .sidebar { width: 280px; }
@@ -3349,7 +3352,6 @@ async function runOrchestra(chat, provider, status, ctxSys, ctxLite) {
   var issuesCount = 0;
   var round = 0;
   var checkError = null;
-  var fixedLast = false;
 
   // 3. Мэцукэ + исправления
   var skippedNoCode = !!(metsuke && metsuke.enabled && !orch.checkAlways && !/```/.test(finalContent));
@@ -3385,7 +3387,7 @@ async function runOrchestra(chat, provider, status, ctxSys, ctxLite) {
       }
       var issues = Array.isArray(verdict.issues) ? verdict.issues : [];
       issuesCount = issues.length;
-      if (!issues.length) break;
+      if (round >= orch.maxRounds) break;
 
       status('Самурай исправляет (круг ' + round + ')…');
       var fixText = issues.map(function (iss, idx) {
@@ -3402,7 +3404,6 @@ async function runOrchestra(chat, provider, status, ctxSys, ctxLite) {
         checkError = e3;
         break;
       }
-      if (round >= orch.maxRounds) { fixedLast = true; break; }
     }
   }
 
@@ -3410,7 +3411,7 @@ async function runOrchestra(chat, provider, status, ctxSys, ctxLite) {
     ? 'Проверка не удалась, результат Самурая без проверки. ' + String((checkError && checkError.message) || checkError).slice(0, 220)
     : issuesCount < 0
     ? 'Проверка не удалась: проверяющий вернул не JSON'
-    : (skippedNoCode ? 'Проверка пропущена: в ответе нет кода' : !round ? 'Проверка выключена' : 'Проверено: ' + round + ' круг(а), замечаний: ' + issuesCount + (fixedLast ? ', исправлены Самураем (без повторной проверки)' : ''))) + '_';
+    : (skippedNoCode ? 'Проверка пропущена: в ответе нет кода' : !round ? 'Проверка выключена' : 'Проверено: ' + round + ' круг(а), замечаний: ' + issuesCount)) + '_';
   return finalContent + footer;
 }
 
