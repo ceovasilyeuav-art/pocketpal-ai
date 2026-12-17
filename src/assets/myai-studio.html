@@ -502,31 +502,13 @@ textarea.form-input { resize: vertical; min-height: 80px; font-family: inherit; 
 <div class="modal-overlay" id="registryModal">
   <div class="modal" style="max-height:80vh;">
     <div class="modal-header">
-      <h3>📊 Реестр моделей</h3>
+      <h3>💰 Цены и модели</h3>
       <button class="modal-close" onclick="closeModal('registryModal')" aria-label="Закрыть">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
     </div>
     <div class="modal-body">
-      <div style="overflow-x:auto;">
-        <table class="registry-table">
-          <thead>
-            <tr><th>Модель</th><th>Возможности</th><th>Лимит</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>openrouter/free</td><td><span class="tag free">free</span>Автовыбор</td><td>50/день</td></tr>
-            <tr><td>meta/muse-ember-1.1:free</td><td><span class="tag free">free</span>Текст</td><td>50/день</td></tr>
-            <tr><td>nvidia/nemotron-3-ultra-550b-a55b:free</td><td><span class="tag free">free</span>Длинный контекст</td><td>50/день</td></tr>
-            <tr><td>nvidia/nemotron-3.5-super-vl:free</td><td><span class="tag free">free</span><span class="tag vision">vision</span></td><td>50/день</td></tr>
-            <tr><td>nvidia/nemotron-3.5-lightning:free</td><td><span class="tag free">free</span>Быстрая</td><td>50/день</td></tr>
-            <tr><td>google/gemma-4-31b-it:free</td><td><span class="tag free">free</span>Текст</td><td>50/день</td></tr>
-            <tr><td>z-ai/glm-5.3:free</td><td><span class="tag free">free</span>Текст, код</td><td>50/день</td></tr>
-            <tr><td>qwen/qwen3-coder</td><td><span class="tag code">code</span>Код</td><td>Платно</td></tr>
-            <tr><td>anthropic/claude-3-5-sonnet</td><td>Текст, код</td><td>Платно</td></tr>
-            <tr><td>openai/gpt-4o</td><td><span class="tag vision">vision</span>Текст, код</td><td>Платно</td></tr>
-          </tbody>
-        </table>
-      </div>
+      <div id="registryBody"></div>
     </div>
   </div>
 </div>
@@ -621,6 +603,8 @@ function getTimeoutSec() { var v = +(state && state.settings && state.settings.t
 
 var DEFAULT_SETTINGS = {
   appName: 'MyAI Studio',
+  prices: {},
+  priceCur: '$',
   theme: 'dark',
   autoTheme: false,
   accentColor: '#dc2626',
@@ -1493,10 +1477,10 @@ async function sendMessage() {
 var runUsage = [];
 var usageLabel = 'Чат';
 function estTokens(t) { return Math.ceil(String(t || '').length / 3); }
-function noteUsage(model, messages, content, usage) {
+function noteUsage(model, messages, content, usage, prov) {
   var exact = !!(usage && (usage.prompt_tokens || usage.completion_tokens));
   var rec = {
-    label: usageLabel, model: model, exact: exact,
+    label: usageLabel, model: model, pid: (prov && prov.id) || '', exact: exact,
     p: exact ? (usage.prompt_tokens || 0) : estTokens(JSON.stringify(messages)),
     c: exact ? (usage.completion_tokens || 0) : estTokens(content)
   };
@@ -1504,23 +1488,49 @@ function noteUsage(model, messages, content, usage) {
   return rec;
 }
 function fmtTok(n) { return n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n); }
+function getPrice(pid, id) {
+  var man = (state.settings.prices || {})[(pid || '') + '::' + id];
+  if (man && (isFinite(man.i) || isFinite(man.o))) return { i: +man.i || 0, o: +man.o || 0, manual: true };
+  var p = state.providers.find(function (x) { return x.id === pid; });
+  var m = p && (p.models || []).find(function (x) { return x.id === id; });
+  if (m && m.price) return { i: m.price.i, o: m.price.o, manual: false };
+  return null;
+}
+function fmtCost(n) {
+  var v = n >= 100 ? n.toFixed(0) : n >= 1 ? n.toFixed(2) : n >= 0.01 ? n.toFixed(3) : n.toFixed(4);
+  var cur = state.settings.priceCur || '$';
+  return /^[$€£¥]$/.test(cur) ? cur + v : v + ' ' + cur;
+}
 function usageSummary() {
   if (!runUsage.length) return null;
-  var tp = 0, tc = 0, ex = true, by = {}, order = [];
+  var tp = 0, tc = 0, ex = true, by = {}, order = [], cost = 0, priced = 0, missing = {};
   runUsage.forEach(function (r) {
     tp += r.p; tc += r.c; if (!r.exact) ex = false;
-    if (!by[r.label]) { by[r.label] = { p: 0, c: 0, n: 0 }; order.push(r.label); }
-    by[r.label].p += r.p; by[r.label].c += r.c; by[r.label].n++;
+    if (!by[r.label]) { by[r.label] = { p: 0, c: 0, n: 0, cost: 0, priced: 0 }; order.push(r.label); }
+    var b = by[r.label]; b.p += r.p; b.c += r.c; b.n++;
+    var pr = getPrice(r.pid, r.model);
+    if (pr) {
+      var cc = (r.p * pr.i + r.c * pr.o) / 1e6;
+      b.cost += cc; b.priced++; cost += cc; priced++;
+    } else missing[r.model] = 1;
   });
-  return { p: tp, c: tc, n: runUsage.length, exact: ex, roles: order.map(function (l) { return { l: l, p: by[l].p, c: by[l].c, n: by[l].n }; }) };
+  return {
+    p: tp, c: tc, n: runUsage.length, exact: ex,
+    cost: priced ? cost : null, priced: priced, missing: Object.keys(missing),
+    roles: order.map(function (l) { return { l: l, p: by[l].p, c: by[l].c, n: by[l].n, cost: by[l].priced ? by[l].cost : null }; })
+  };
 }
 function usageHtml(u) {
   if (!u || !u.n) return '';
   var a = u.exact ? '' : '≈';
-  var head = '🔢 ' + a + fmtTok(u.p) + ' вх · ' + a + fmtTok(u.c) + ' вых · вызовов: ' + u.n;
+  var money = '';
+  if (u.cost !== null && u.cost !== undefined) money = ' · 💰 ≈' + fmtCost(u.cost) + (u.missing && u.missing.length ? '+?' : '');
+  else money = ' · <span onclick="event.preventDefault();openRegistry()" style="text-decoration:underline;cursor:pointer;">💰 цена не задана</span>';
+  var head = '🔢 ' + a + fmtTok(u.p) + ' вх · ' + a + fmtTok(u.c) + ' вых · вызовов: ' + u.n + money;
   var rows = (u.roles && u.roles.length > 1) ? u.roles.map(function (r) {
-    return escapeHtml(r.l) + ': ' + a + fmtTok(r.p) + ' вх / ' + a + fmtTok(r.c) + ' вых' + (r.n > 1 ? ' (×' + r.n + ')' : '');
+    return escapeHtml(r.l) + ': ' + a + fmtTok(r.p) + ' вх / ' + a + fmtTok(r.c) + ' вых' + (r.n > 1 ? ' (×' + r.n + ')' : '') + (r.cost !== null && r.cost !== undefined ? ' · ' + fmtCost(r.cost) : '');
   }).join('<br>') : '';
+  if (u.missing && u.missing.length && u.cost !== null && u.cost !== undefined) rows += (rows ? '<br>' : '') + 'Без цены: ' + u.missing.map(escapeHtml).join(', ') + ' (💰 в Настройки → Модели)';
   if (!rows) return '<div class="msg-meta">' + head + '</div>';
   return '<details style="font-size:10px;color:var(--text-mute);margin-top:4px;"><summary style="cursor:pointer;">' + head + '</summary><div style="margin-top:4px;line-height:1.6;">' + rows + '</div></details>';
 }
@@ -1564,8 +1574,14 @@ async function chatRequest(provider, model, messages, temp, maxTokens) {
     }
     var ch = data.choices && data.choices[0];
     var content = ch && ch.message && ch.message.content;
-    if (!content) throw new Error('Пустой ответ');
-    var u = noteUsage(model, messages, content, data.usage);
+    if (Array.isArray(content)) content = content.map(function (x) { return (x && (x.text || x.content)) || ''; }).join('');
+    if (!content) {
+      noteUsage(model, messages, '', data.usage, provider);
+      var why = ch && ch.finish_reason;
+      var rsn = ch && ch.message && (ch.message.reasoning_content || ch.message.reasoning);
+      throw new Error('Пустой ответ' + (why ? ' (finish: ' + why + (why === 'length' && rsn ? ': модель «думала» и упёрлась в лимит токенов' : '') + ')' : ''));
+    }
+    var u = noteUsage(model, messages, content, data.usage, provider);
     return { content: content, finish: ch.finish_reason, usage: u };
   } catch (err) {
     clearTimeout(timeoutId);
@@ -1693,6 +1709,23 @@ async function callAI() {
     return;
   }
 
+  if (!(s.orchestra && s.orchestra.enabled)) {
+    var offP = disabledProviderOf(s.selectedProviderId);
+    var noOR = !s.selectedProviderId && needsOpenRouter(s.selectedModel) && !providers.some(function (p) { return isOR(p); });
+    if (offP || noOR) {
+      chat.messages.push({
+        role: 'ai',
+        err: true,
+        content: offP
+          ? '🔀 Выбрана модель «' + s.selectedModel + '» провайдера «' + offP.name + '», а он отключён. Выбери модель включённого провайдера в чипе сверху или включи «' + offP.name + '» в Настройки → Модели и AI.'
+          : '🔀 Модель «' + s.selectedModel + '» бесплатная и работает только через OpenRouter, а он отключён. Выбери другую модель в чипе сверху.',
+        ts: Date.now()
+      });
+      saveState();
+      show();
+      return;
+    }
+  }
   var provider = resolveProvider(s.selectedProviderId, s.selectedModel, providers) || providers[0];
   if (!provider.key) {
     chat.messages.push({
@@ -1943,17 +1976,22 @@ function getFriendlyError(err) {
   if (msg.includes('429') || msg.toLowerCase().includes('rate limit')) {
     return '⏱ Лимит исчерпан. Бесплатный тариф OpenRouter даёт 50 запросов в день. Подожди пару минут или вложи $10 в баланс (лимит вырастет до 1000/день). Добавь второй провайдер в Настройках — приложение само переключится.';
   }
-  if (msg.includes('404') || msg.toLowerCase().includes('no provider')) {
-    return '📦 Модель временно недоступна. Все бесплатные модели перегружены. Попробуй через 1-2 минуты или выбери другую модель в чипе сверху.';
+  var srv = function (re) { return msg.replace(re, '').slice(0, 300); };
+  if (/HTTP 404/.test(msg) || msg.toLowerCase().includes('no provider')) {
+    return '📦 Сервер ответил 404: «' + srv(/^[\s\S]*?HTTP 404:\s*/) + '». Обычно это либо имя модели, которой нет у провайдера (сверь с кнопкой ⟳ в Настройки → Модели и AI), либо неверный адрес API (должен вести на …/v1, к нему сам добавится /chat/completions).';
   }
-  if (msg.includes('401') || msg.includes('403')) {
-    return '🔑 Проблема с ключом. Проверь API ключ в Настройках → Модели и AI.';
+  if (/HTTP (401|403)/.test(msg)) {
+    return '🔑 Проблема с ключом или доступом: «' + srv(/^[\s\S]*?HTTP (401|403):\s*/) + '». Проверь API ключ в Настройках → Модели и AI.';
   }
   if (msg.includes('Failed to fetch') || msg.includes('Load failed') || msg.includes('NetworkError')) {
     return '🌐 Нет соединения. Проверь интернет или попробуй через минуту.';
   }
-  if (msg.includes('400')) {
-    return '❌ Запрос слишком большой. Попробуй начать новый чат или снизь лимит файла в настройках.';
+  if (/HTTP (400|413|422)/.test(msg)) {
+    var low = msg.toLowerCase();
+    var big = /context|too long|too large|maximum|max_tokens|tokens|length|413|payload/.test(low);
+    return (big ? '📏 Запрос не влезает в модель или лимит провайдера. ' : '❌ Провайдер отклонил запрос. ') +
+      'Ответ сервера: «' + msg.replace(/^[\s\S]*?HTTP (400|413|422):\s*/, '').slice(0, 300) + '». ' +
+      (big ? 'Новый чат без проекта или меньше файлов проекта (Настройки → Проекты → Настроить) обычно помогает.' : 'Часто это неверное имя модели или параметр, который она не принимает.');
   }
   return '❌ Ошибка провайдера: ' + msg + '. Нажми "↻ Ещё раз" под сообщением.';
 }
@@ -2153,7 +2191,77 @@ function closePromptModal() {
   toast('Промпт сохранён', 'success');
 }
 
+var _regFilter = '';
+function usedModelRefs() {
+  var out = [], seen = {}, st = state.settings;
+  function add(pid, id) {
+    if (!id) return;
+    if (!pid) { var rp = resolveProvider('', id, enabledProviders()); pid = rp ? rp.id : ''; }
+    var k = pid + '::' + id; if (seen[k]) return; seen[k] = 1; out.push({ pid: pid, id: id });
+  }
+  if (!(st.orchestra && st.orchestra.enabled)) add(st.selectedProviderId, st.selectedModel);
+  ((st.orchestra && st.orchestra.roles) || []).forEach(function (r) { add(r.providerId, r.model); });
+  return out;
+}
+function regRowHtml(pid, id, star) {
+  var p = state.providers.find(function (x) { return x.id === pid; });
+  var k = (pid || '') + '::' + id;
+  var man = (state.settings.prices || {})[k] || {};
+  var api = null; var pm = p && (p.models || []).find(function (x) { return x.id === id; }); if (pm && pm.price) api = pm.price;
+  function inp(f) {
+    var v = man[f] !== undefined ? man[f] : '';
+    var ph = api ? String(Math.round(api[f] * 1000) / 1000) : '0';
+    return '<input type="number" inputmode="decimal" step="any" min="0" class="form-input" style="font-size:13px;padding:7px 8px;min-width:0;" placeholder="' + escapeAttr(f === 'i' ? 'вход ' + ph : 'выход ' + ph) + '" value="' + escapeAttr(v) + '" data-k="' + escapeAttr(k) + '" data-f="' + f + '" onchange="setPrice(this)">';
+  }
+  return '<div style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px;background:var(--surface-2);">' +
+    '<div style="font-size:12px;font-weight:600;word-break:break-all;">' + (star ? '★ ' : '') + escapeHtml(id) + '</div>' +
+    '<div style="font-size:10px;color:var(--text-mute);">' + escapeHtml(p ? p.name : 'без провайдера') + (api && man.i === undefined && man.o === undefined ? ' · цена из API' : '') + '</div>' +
+    '<div style="display:flex;gap:8px;margin-top:6px;">' + inp('i') + inp('o') + '</div></div>';
+}
+function renderRegistryList() {
+  var el = document.getElementById('regList'); if (!el) return;
+  var used = usedModelRefs(), seen = {}, html = '';
+  used.forEach(function (u) { seen[u.pid + '::' + u.id] = 1; html += regRowHtml(u.pid, u.id, true); });
+  if (used.length) html = '<div style="font-size:11px;color:var(--text-mute);margin:4px 0 8px;">★ Используются сейчас</div>' + html;
+  var q = _regFilter.toLowerCase().trim(), rest = [];
+  enabledProviders().forEach(function (p) {
+    (p.models || []).forEach(function (m) {
+      var k = p.id + '::' + m.id;
+      if (seen[k]) return;
+      if (q && m.id.toLowerCase().indexOf(q) < 0) return;
+      rest.push({ pid: p.id, id: m.id });
+    });
+  });
+  html += '<div style="font-size:11px;color:var(--text-mute);margin:12px 0 8px;">Все модели включённых провайдеров' + (rest.length ? ' (' + rest.length + ')' : '') + '</div>';
+  if (!rest.length) html += '<div style="font-size:12px;color:var(--text-mute);">' + (q ? 'Ничего не найдено.' : 'Список пуст: нажми ⟳ у провайдера в Настройки → Модели.') + '</div>';
+  rest.slice(0, 40).forEach(function (r) { html += regRowHtml(r.pid, r.id, false); });
+  if (rest.length > 40) html += '<div style="font-size:11px;color:var(--text-mute);">…ещё ' + (rest.length - 40) + ', уточни поиск.</div>';
+  el.innerHTML = html;
+}
+function renderRegistry() {
+  var body = document.getElementById('registryBody'); if (!body) return;
+  var sum = 0, cnt = 0;
+  state.chats.forEach(function (c) { (c.messages || []).forEach(function (m) { if (m.usage && typeof m.usage.cost === 'number') { sum += m.usage.cost; cnt++; } }); });
+  body.innerHTML =
+    '<div style="font-size:12px;color:var(--text-mute);line-height:1.5;margin-bottom:10px;">Цена за 1 млн токенов: вход и выход. По ним под каждым ответом считается стоимость. Если провайдер отдаёт цены (как OpenRouter), они подставятся сами, свои значения важнее.</div>' +
+    '<div class="form-group"><label class="form-label">Валюта (символ)</label>' +
+    '<input type="text" class="form-input" maxlength="4" value="' + escapeAttr(state.settings.priceCur || '$') + '" onchange="state.settings.priceCur=this.value.trim()||\'$\';saveState();renderRegistry();"></div>' +
+    '<div style="font-size:12px;margin-bottom:10px;">Потрачено в сохранённых чатах: <b>' + (cnt ? '≈' + fmtCost(sum) : '—') + '</b>' + (cnt ? ' (ответов с ценой: ' + cnt + ')' : '') + '</div>' +
+    '<input type="text" class="form-input" id="regFilter" placeholder="Поиск модели…" value="' + escapeAttr(_regFilter) + '" oninput="_regFilter=this.value;renderRegistryList();" style="margin-bottom:10px;">' +
+    '<div id="regList"></div>';
+  renderRegistryList();
+}
+function setPrice(el) {
+  var k = el.dataset.k, f = el.dataset.f;
+  var v = String(el.value).trim() === '' ? null : parseFloat(String(el.value).replace(',', '.'));
+  var pr = state.settings.prices = state.settings.prices || {};
+  var cur = pr[k] || {};
+  if (v === null || !isFinite(v) || v < 0) delete cur[f]; else cur[f] = v;
+  if (cur.i === undefined && cur.o === undefined) delete pr[k]; else pr[k] = cur;
+  saveState();
+}
 function openRegistry() {
+  renderRegistry();
   openModal('registryModal');
 }
 
@@ -2343,7 +2451,7 @@ function openSettingsCat(cat) {
       '<div class="form-group"><label class="form-label">Лимит файла, символов <span id="fileMaxLbl" style="color:var(--text-mute);margin-left:6px;"></span></label>' +
       '<input type="range" id="fileMaxRange" min="10000" max="400000" step="10000" value="' + Math.min(getFileMax(), 400000) + '" style="width:100%;accent-color:var(--accent);" oninput="setFileMax(this.value,\'range\')">' +
       '<input type="number" class="form-input" id="fileMaxNum" value="' + getFileMax() + '" min="5000" max="1000000" step="5000" style="margin-top:8px;" onchange="setFileMax(this.value,\'num\')"></div>' +
-      '<button class="btn btn-secondary btn-block" onclick="openRegistry()" style="margin-top:12px;">📊 Реестр моделей</button>';
+      '<button class="btn btn-secondary btn-block" onclick="openRegistry()" style="margin-top:12px;">💰 Цены и модели</button>';
     renderProvidersList();
     autoLoadModels();
     document.getElementById('selEffort').value = state.settings.effort;
@@ -2729,10 +2837,16 @@ function toggleNotif(el) {
 }
 
 function updateHeaderModel() {
-  if (state.settings.orchestra && state.settings.orchestra.enabled) { document.getElementById('headerModel').textContent = 'Оркестр'; return; }
-  var id = state.settings.selectedModel || 'openrouter/free';
-  document.getElementById('headerModel').textContent =
-    id === 'openrouter/free' ? 'Авто' : id.split('/').pop().replace(':free', '').slice(0, 12);
+  var el = document.getElementById('headerModel');
+  var st = state.settings;
+  if (st.orchestra && st.orchestra.enabled) { el.textContent = 'Оркестр'; return; }
+  var id = st.selectedModel || 'openrouter/free';
+  var pr = st.selectedProviderId ? state.providers.find(function (p) { return p.id === st.selectedProviderId; }) : null;
+  var mShort = id === 'openrouter/free' ? 'Авто' : id.split('/').pop().replace(':free', '');
+  var label = (pr ? (pr.enabled ? '' : '⚠ ') + pr.name + ' · ' : (needsOpenRouter(id) ? 'Free · ' : '')) + mShort;
+  el.textContent = label;
+  el.title = (pr ? pr.name + ': ' : '') + id;
+  el.style.cssText = 'display:inline-block;max-width:52vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;';
 }
 
 /* ===================== SEARCH ===================== */
@@ -2788,6 +2902,12 @@ function resolveProvider(pid, model, list, fallback) {
   }
   return all.find(function (p) { return p.key; }) || all[0] || fallback || null;
 }
+function disabledProviderOf(pid) {
+  if (!pid) return null;
+  var x = state.providers.find(function (p) { return p.id === pid; });
+  return (x && !x.enabled) ? x : null;
+}
+function needsOpenRouter(model) { return /:free$/.test(model || '') || /^openrouter\//.test(model || ''); }
 function refKey(pid, mid) { return (pid || '') + '::' + (mid || ''); }
 function parseRef(v) { v = String(v); var i = v.indexOf('::'); return i < 0 ? { pid: '', model: v } : { pid: v.slice(0, i), model: v.slice(i + 2) }; }
 function currentDefaultRef() { var s = state.settings; return (s.orchestra && s.orchestra.enabled) ? '__orch__' : refKey(s.selectedProviderId, s.selectedModel); }
@@ -2797,13 +2917,20 @@ function modelPickerHtml(curRef, o) {
   function opt(ref, label) { if (seen[ref]) return ''; seen[ref] = 1; return '<option value="' + escapeAttr(ref) + '"' + (ref === curRef ? ' selected' : '') + '>' + escapeHtml(label) + '</option>'; }
   var out = '';
   if (o.orch) out += '<optgroup label="🎼 Оркестр"><option value="__orch__"' + (curRef === '__orch__' ? ' selected' : '') + '>🎼 Оркестр — несколько моделей</option></optgroup>';
-  var free = '';
-  MODELS.forEach(function (m) { free += opt(refKey('', m.id), m.name); });
-  state.providers.forEach(function (p) { if (isOR(p)) (p.models || []).forEach(function (m) { if (m.free) free += opt(refKey('', m.id), '🆓 ' + m.id); }); });
-  out += '<optgroup label="🆓 Бесплатные модели">' + free + '</optgroup>';
+  var orOn = state.providers.some(function (p) { return p.enabled && isOR(p); });
+  var curModel = parseRef(curRef || '').model;
+  var showFree = orOn || (curRef && curRef !== '__orch__' && needsOpenRouter(curModel) && !parseRef(curRef).pid);
+  if (showFree) {
+    var free = '';
+    MODELS.forEach(function (m) { free += opt(refKey('', m.id), m.name); });
+    state.providers.forEach(function (p) { if (isOR(p)) (p.models || []).forEach(function (m) { if (m.free) free += opt(refKey('', m.id), '🆓 ' + m.id); }); });
+    out += '<optgroup label="🆓 Бесплатные (только OpenRouter)">' + free + '</optgroup>';
+  }
   state.providers.forEach(function (p) {
     var g = '';
-    if (p.model && !(isOR(p) && (/:free$/.test(p.model) || p.model === 'openrouter/free'))) g += opt(refKey(p.id, p.model), p.model);
+    var holdsCur = curRef && curRef !== '__orch__' && parseRef(curRef).pid === p.id;
+    if (!p.enabled && !holdsCur) return;
+    if (p.model && !(p.models || []).length && !(isOR(p) && (/:free$/.test(p.model) || p.model === 'openrouter/free'))) g += opt(refKey(p.id, p.model), p.model);
     (p.models || []).forEach(function (m) { if (!(isOR(p) && m.free)) g += opt(refKey(p.id, m.id), m.id); });
     if (g) out += '<optgroup label="' + escapeAttr(p.name + (p.enabled ? '' : ' (выкл)')) + '">' + g + '</optgroup>';
   });
@@ -2847,17 +2974,10 @@ async function onRolePick(ri, sel) {
 }
 
 function providerModelRowHtml(p, i) {
-  var list = (p.models || []).slice().sort(function (a, b) { return (b.free ? 1 : 0) - (a.free ? 1 : 0) || a.id.localeCompare(b.id); });
-  var seen = {}, opts = '';
-  if (!p.model) opts += '<option value="" selected disabled>Выбери модель…</option>';
-  function add(id, label) { if (!id || seen[id]) return; seen[id] = 1; opts += '<option value="' + escapeAttr(id) + '"' + (id === p.model ? ' selected' : '') + '>' + escapeHtml(label || id) + '</option>'; }
-  if (p.model) add(p.model);
-  if (isOR(p)) add('openrouter/free', '🆓 openrouter/free (авто)');
-  list.forEach(function (m) { add(m.id, (m.free ? '🆓 ' : '') + m.id); });
-  opts += '<option value="__custom__">✎ Своя модель…</option>';
-  return '<div style="display:flex;gap:6px;align-items:center;"><select class="form-input" style="font-size:12px;padding:7px 8px;flex:1;min-width:0;" onchange="onProviderModelPick(' + i + ',this)">' + opts +
-    '</select><button class="btn btn-secondary" style="padding:6px 10px;font-size:12px;" onclick="fetchProviderModels(' + i + ')">⟳</button></div>' +
-    '<div style="font-size:10px;color:var(--text-mute);margin-top:4px;">Моделей в списке: ' + list.length + '</div>';
+  var n = (p.models || []).length;
+  return '<div style="display:flex;gap:8px;align-items:center;"><button class="btn btn-secondary" style="padding:6px 10px;font-size:12px;" onclick="fetchProviderModels(' + i + ')">⟳ Обновить список моделей</button>' +
+    '<span style="font-size:11px;color:var(--text-mute);">в списке: ' + n + '</span></div>' +
+    '<div style="font-size:10px;color:var(--text-mute);margin-top:4px;">Модель выбирается не здесь, а вверху (чип) и в ролях оркестра.</div>';
 }
 async function onProviderModelPick(i, sel) {
   var p = state.providers[i];
@@ -2879,7 +2999,8 @@ async function fetchProviderModels(i, silent) {
     var keep = (p.models || []).filter(function (m) { return m.custom; });
     var got = arr.map(function (m) {
       var id = String(m.id || m.name || '').replace(/^models\//, ''), pr = m.pricing || {};
-      return { id: id, name: m.name || id, free: /:free$/.test(id) || (pr.prompt !== undefined && +pr.prompt === 0 && +pr.completion === 0) };
+      var pi = parseFloat(pr.prompt), po = parseFloat(pr.completion);
+      return { id: id, name: m.name || id, free: /:free$/.test(id) || (pr.prompt !== undefined && +pr.prompt === 0 && +pr.completion === 0), price: (pi >= 0 && po >= 0) ? { i: pi * 1e6, o: po * 1e6 } : null };
     }).filter(function (m) { return m.id; });
     var ids = {}; got.forEach(function (m) { ids[m.id] = 1; });
     p.models = got.concat(keep.filter(function (m) { return !ids[m.id]; }));
@@ -3129,6 +3250,8 @@ function parseOrchestraJson(text) {
 
 async function orchestraRequest(provider, role, messages, temp, maxTokens) {
   var model = (role && role.model) || 'openrouter/free';
+  var offR = disabledProviderOf(role && role.providerId);
+  if (offR) throw new Error('Роль «' + ((role && role.title) || '') + '» настроена на провайдера «' + offR.name + '», а он отключён. Выбери для роли модель включённого провайдера (Настройки → Оркестр) или включи «' + offR.name + '».');
   var prov = resolveProvider(role && role.providerId, model, null, provider) || provider;
   var roleName = (role && role.title) ? role.title.split(' ')[0] : 'Роль';
   usageLabel = roleName;
@@ -3225,6 +3348,8 @@ async function runOrchestra(chat, provider, status, ctxSys, ctxLite) {
   var finalContent = results.length ? results[results.length - 1].content : '';
   var issuesCount = 0;
   var round = 0;
+  var checkError = null;
+  var fixedLast = false;
 
   // 3. Мэцукэ + исправления
   var skippedNoCode = !!(metsuke && metsuke.enabled && !orch.checkAlways && !/```/.test(finalContent));
@@ -3235,7 +3360,20 @@ async function runOrchestra(chat, provider, status, ctxSys, ctxLite) {
         { role: 'system', content: (metsuke.prompt || 'Проверь. Ответь только JSON: {"ok":true|false,"issues":[{"quote":"...","fix":"..."}]}') + ctxLiteTxt },
         { role: 'user', content: 'Задача:\n' + taskShort + '\n\nРезультат:\n' + finalContent }
       ];
-      var checkRes = await orchestraRequest(provider, metsuke, checkMsgs, 0.2, 2048);
+      var checkRes;
+      try {
+        try {
+          checkRes = await orchestraRequest(provider, metsuke, checkMsgs, 0.2, 2048);
+        } catch (e1) {
+          if (/Пустой ответ/.test((e1 && e1.message) || '')) {
+            status('Мэцукэ: пустой ответ, пробую ещё раз с большим лимитом…');
+            checkRes = await orchestraRequest(provider, metsuke, checkMsgs, 0.2, 6144);
+          } else throw e1;
+        }
+      } catch (e2) {
+        checkError = e2;
+        break;
+      }
       var verdict = parseOrchestraJson(checkRes.content);
       if (!verdict) {
         issuesCount = -1;
@@ -3247,7 +3385,7 @@ async function runOrchestra(chat, provider, status, ctxSys, ctxLite) {
       }
       var issues = Array.isArray(verdict.issues) ? verdict.issues : [];
       issuesCount = issues.length;
-      if (round >= orch.maxRounds) break;
+      if (!issues.length) break;
 
       status('Самурай исправляет (круг ' + round + ')…');
       var fixText = issues.map(function (iss, idx) {
@@ -3257,14 +3395,22 @@ async function runOrchestra(chat, provider, status, ctxSys, ctxLite) {
         { role: 'system', content: ((samurai && samurai.prompt) || 'Исправь код/текст по замечаниям.') + ctx },
         { role: 'user', content: 'Исходная задача:\n' + task + '\n\nТекущий результат:\n' + finalContent + '\n\nЗамечания:\n' + fixText + '\n\nВерни исправленную полную версию.' }
       ];
-      var fixRes = await orchestraRequest(provider, samurai || { model: 'openrouter/free' }, fixMsgs, 0.4, 8192);
-      finalContent = fixRes.content;
+      try {
+        var fixRes = await orchestraRequest(provider, samurai || { model: 'openrouter/free' }, fixMsgs, 0.4, 8192);
+        finalContent = fixRes.content;
+      } catch (e3) {
+        checkError = e3;
+        break;
+      }
+      if (round >= orch.maxRounds) { fixedLast = true; break; }
     }
   }
 
-  var footer = '\n\n_' + (issuesCount < 0
+  var footer = '\n\n_' + (checkError
+    ? 'Проверка не удалась, результат Самурая без проверки. ' + String((checkError && checkError.message) || checkError).slice(0, 220)
+    : issuesCount < 0
     ? 'Проверка не удалась: проверяющий вернул не JSON'
-    : (skippedNoCode ? 'Проверка пропущена: в ответе нет кода' : !round ? 'Проверка выключена' : 'Проверено: ' + round + ' круг(а), замечаний: ' + issuesCount)) + '_';
+    : (skippedNoCode ? 'Проверка пропущена: в ответе нет кода' : !round ? 'Проверка выключена' : 'Проверено: ' + round + ' круг(а), замечаний: ' + issuesCount + (fixedLast ? ', исправлены Самураем (без повторной проверки)' : ''))) + '_';
   return finalContent + footer;
 }
 
