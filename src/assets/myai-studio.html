@@ -409,6 +409,10 @@ textarea.form-input { resize: vertical; min-height: 80px; font-family: inherit; 
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
       <span>Проект</span>
     </div>
+    <div class="plus-item" onclick="pickChatProject()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="9 14 12 17 15 12"/></svg>
+      <span>Чат в проект</span>
+    </div>
     <div class="plus-item" onclick="closePlus();openSettingsCat('connectors')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
       <span>Коннекторы</span>
@@ -870,7 +874,7 @@ function loadState() {
           state.settings.orchestra.roles = JSON.parse(JSON.stringify(defOrch.roles));
         } else {
           defOrch.roles.forEach(function (dr) {
-            if (!state.settings.orchestra.roles.some(function (r) { return r.id === dr.id; })) {
+            if ((state.settings.orchestra.removed || []).indexOf(dr.id) < 0 && !state.settings.orchestra.roles.some(function (r) { return r.id === dr.id; })) {
               state.settings.orchestra.roles.push(JSON.parse(JSON.stringify(dr)));
             }
           });
@@ -1159,6 +1163,7 @@ function renderMessage(m, idx) {
       ? '<div class="msg-meta">' + escapeHtml(m.provider) + ' · ' +
         new Date(m.ts || Date.now()).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) + '</div>'
       : '';
+    meta += usageHtml(m.usage);
     return '<div class="message ai" data-idx="' + idx + '">' +
       '<div class="ai-avatar"><img class="app-logo" src="' + APP_LOGO + '" alt="AI"></div>' +
       '<div class="ai-content">' + thinking + '<div class="ai-text">' + contentHtml + '</div>' + meta +
@@ -1484,6 +1489,42 @@ async function sendMessage() {
   await callAI();
 }
 
+/* ===================== РАСХОД ТОКЕНОВ (v6.8) ===================== */
+var runUsage = [];
+var usageLabel = 'Чат';
+function estTokens(t) { return Math.ceil(String(t || '').length / 3); }
+function noteUsage(model, messages, content, usage) {
+  var exact = !!(usage && (usage.prompt_tokens || usage.completion_tokens));
+  var rec = {
+    label: usageLabel, model: model, exact: exact,
+    p: exact ? (usage.prompt_tokens || 0) : estTokens(JSON.stringify(messages)),
+    c: exact ? (usage.completion_tokens || 0) : estTokens(content)
+  };
+  runUsage.push(rec);
+  return rec;
+}
+function fmtTok(n) { return n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n); }
+function usageSummary() {
+  if (!runUsage.length) return null;
+  var tp = 0, tc = 0, ex = true, by = {}, order = [];
+  runUsage.forEach(function (r) {
+    tp += r.p; tc += r.c; if (!r.exact) ex = false;
+    if (!by[r.label]) { by[r.label] = { p: 0, c: 0, n: 0 }; order.push(r.label); }
+    by[r.label].p += r.p; by[r.label].c += r.c; by[r.label].n++;
+  });
+  return { p: tp, c: tc, n: runUsage.length, exact: ex, roles: order.map(function (l) { return { l: l, p: by[l].p, c: by[l].c, n: by[l].n }; }) };
+}
+function usageHtml(u) {
+  if (!u || !u.n) return '';
+  var a = u.exact ? '' : '≈';
+  var head = '🔢 ' + a + fmtTok(u.p) + ' вх · ' + a + fmtTok(u.c) + ' вых · вызовов: ' + u.n;
+  var rows = (u.roles && u.roles.length > 1) ? u.roles.map(function (r) {
+    return escapeHtml(r.l) + ': ' + a + fmtTok(r.p) + ' вх / ' + a + fmtTok(r.c) + ' вых' + (r.n > 1 ? ' (×' + r.n + ')' : '');
+  }).join('<br>') : '';
+  if (!rows) return '<div class="msg-meta">' + head + '</div>';
+  return '<details style="font-size:10px;color:var(--text-mute);margin-top:4px;"><summary style="cursor:pointer;">' + head + '</summary><div style="margin-top:4px;line-height:1.6;">' + rows + '</div></details>';
+}
+
 async function chatRequest(provider, model, messages, temp, maxTokens) {
   var controller = new AbortController();
   currentAbortController = controller;
@@ -1524,7 +1565,8 @@ async function chatRequest(provider, model, messages, temp, maxTokens) {
     var ch = data.choices && data.choices[0];
     var content = ch && ch.message && ch.message.content;
     if (!content) throw new Error('Пустой ответ');
-    return { content: content, finish: ch.finish_reason };
+    var u = noteUsage(model, messages, content, data.usage);
+    return { content: content, finish: ch.finish_reason, usage: u };
   } catch (err) {
     clearTimeout(timeoutId);
     if (err.name === 'AbortError') {
@@ -1665,6 +1707,9 @@ async function callAI() {
   }
 
   busy = true;
+  runUsage = [];
+  usageLabel = 'Чат';
+  keepAwake(true);
   chat.messages.push({ role: 'ai', thinking: true, ts: Date.now() });
   show();
   document.getElementById('sendBtn').disabled = true;
@@ -1682,6 +1727,12 @@ async function callAI() {
     if (project && project.instructions) {
       sys += '\n\nИнструкции проекта «' + project.name + '»: ' + project.instructions;
     }
+    if (project && Array.isArray(project.files) && project.files.length) {
+      sys += '\n\nФайлы проекта «' + project.name + '»:\n' + project.files.map(function (f) { return '### ' + f.name + '\n```\n' + f.content + '\n```'; }).join('\n');
+    }
+    if (project && project.memory) {
+      sys += '\n\nПамять проекта «' + project.name + '»: ' + String(project.memory).replace(/\n+/g, '. ');
+    }
     if (state.memories.length) {
       sys += '\n\nПамять: ' + state.memories.join('. ');
     }
@@ -1689,6 +1740,13 @@ async function callAI() {
       return k.prompt;
     }).join('\n');
     if (skills) sys += '\n\nНавыки:\n' + skills;
+
+    // Лёгкий контекст для Карё и Мэцукэ: без файлов проекта, навыков и результатов поиска
+    var lite = s.systemPrompt;
+    if (project && project.instructions) lite += '\n\nИнструкции проекта «' + project.name + '»: ' + project.instructions;
+    if (project && Array.isArray(project.files) && project.files.length) lite += '\n\nВ проекте есть файлы (содержимое видят исполнители): ' + project.files.map(function (f) { return f.name; }).join(', ');
+    if (project && project.memory) lite += '\n\nПамять проекта «' + project.name + '»: ' + String(project.memory).replace(/\n+/g, '. ');
+    if (state.memories.length) lite += '\n\nПамять: ' + state.memories.join('. ');
 
     if (s.webSearch) {
       status('Ищу...');
@@ -1720,6 +1778,7 @@ async function callAI() {
       if (!chat.summary || cut - chat.sumN >= 4) {
         try {
           status('Сжимаю...');
+          usageLabel = 'Сжатие';
           var r = await chatRequest(provider, models[0], [
             {
               role: 'system',
@@ -1742,6 +1801,7 @@ async function callAI() {
       }
     }
 
+    usageLabel = 'Чат';
     // Never start history with assistant message
     while (hist.length && hist[0].role === 'ai') hist.shift();
 
@@ -1777,7 +1837,7 @@ async function callAI() {
     // === ОРКЕСТР ===
     if (s.orchestra && s.orchestra.enabled) {
       try {
-        reply = await runOrchestra(chat, provider, status);
+        reply = await runOrchestra(chat, provider, status, sys, lite);
       } catch (orchErr) {
         lastError = orchErr;
         reply = null;
@@ -1808,6 +1868,7 @@ async function callAI() {
       if (reply && s.selfReview && /```/.test(reply) && !/обрезан по лимиту|ответ обрезан/.test(reply)) {
         try {
           status('Проверяю...');
+          usageLabel = 'Self-review';
           var rv = await chatRequest(provider, usedModel, payload.concat([
             { role: 'assistant', content: reply },
             {
@@ -1834,6 +1895,7 @@ async function callAI() {
         role: 'ai',
         content: reply,
         provider: provider.name,
+        usage: usageSummary(),
         ts: Date.now()
       });
       var art = extractArtifact(reply);
@@ -1868,6 +1930,7 @@ async function callAI() {
   } finally {
     chat.messages = chat.messages.filter(function (m) { return !m.thinking; });
     busy = false;
+    keepAwake(false);
     document.getElementById('sendBtn').disabled = false;
     updateHeaderModel();
     show();
@@ -1886,7 +1949,7 @@ function getFriendlyError(err) {
   if (msg.includes('401') || msg.includes('403')) {
     return '🔑 Проблема с ключом. Проверь API ключ в Настройках → Модели и AI.';
   }
-  if (msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
+  if (msg.includes('Failed to fetch') || msg.includes('Load failed') || msg.includes('NetworkError')) {
     return '🌐 Нет соединения. Проверь интернет или попробуй через минуту.';
   }
   if (msg.includes('400')) {
@@ -2299,15 +2362,20 @@ function openSettingsCat(cat) {
           '<textarea class="form-input" rows="3" onchange="state.settings.orchestra.roles[' + ri + '].prompt=this.value;saveState();">' + escapeHtml(role.prompt) + '</textarea>' +
         '</div>' +
         '<button class="btn btn-secondary" style="font-size:12px;" onclick="testOrchestraRole(' + ri + ')">Проверить</button>' +
+        (['karyo','samurai','metsuke'].indexOf(role.id) < 0 ? ' <button class="btn btn-danger" style="font-size:12px;" onclick="delOrchestraRole(' + ri + ')">Удалить</button>' : '') +
       '</div>';
     }).join('');
     body.innerHTML =
       '<div class="setting-row"><div><div class="setting-label">Оркестр</div><div class="setting-desc">Мульти-агентный режим (по умолчанию выкл)</div></div>' +
         '<div class="toggle ' + (orch.enabled ? 'on' : '') + '" onclick="toggleOrchestraEnabled(this)"></div></div>' +
+      '<div class="setting-row"><div><div class="setting-label">Проверять и текст</div><div class="setting-desc">Выкл: Мэцукэ проверяет только ответы с кодом (экономит токены)</div></div>' +
+        '<div class="toggle ' + (orch.checkAlways ? 'on' : '') + '" onclick="toggleOrchCheckAlways(this)"></div></div>' +
       '<div class="form-group" style="margin-top:14px;"><label class="form-label">Кругов проверки (1–3)</label>' +
         '<input type="number" class="form-input" min="1" max="3" value="' + orch.maxRounds + '" onchange="state.settings.orchestra.maxRounds=Math.max(1,Math.min(3,+this.value||2));saveState();"></div>' +
       '<div style="font-size:11px;color:var(--text-mute);text-transform:uppercase;letter-spacing:1px;margin:20px 0 12px;">Роли</div>' +
-      rolesHtml;
+      rolesHtml +
+      '<button class="btn btn-secondary btn-block" onclick="addOrchestraRole()">+ Своя роль</button>' +
+      '<button class="btn btn-secondary btn-block" style="margin-top:8px;" onclick="showRoleTemplates()">📜 Роль из шаблона</button><div id="roleTpls"></div>';
     autoLoadModels();
   } else if (cat === 'personal') {
 
@@ -2539,6 +2607,7 @@ function renderProjectsInSettings() {
       '<div style="font-size:11px;color:var(--text-mute);margin-top:2px;">' + count + ' чатов</div></div>' +
       '<div style="display:flex;gap:4px;">' +
       '<button class="btn btn-secondary" style="padding:5px 10px;font-size:11px;" onclick="openProjectInChat(\'' + p.id + '\')">Открыть</button>' +
+      '<button class="btn btn-secondary" style="padding:5px 10px;font-size:11px;" onclick="openProjectEditor(\'' + p.id + '\')">Настроить</button>' +
       '<button class="btn btn-danger" style="padding:5px 10px;font-size:11px;" onclick="deleteProject(\'' + p.id + '\')">✕</button>' +
       '</div></div></div>';
   }).join('');
@@ -2667,6 +2736,43 @@ function updateHeaderModel() {
 }
 
 /* ===================== SEARCH ===================== */
+/* ===================== ФОН / ЭКРАН (v6.4) ===================== */
+var _wl = null;
+async function keepAwake(on) {
+  try {
+    if (on) {
+      if ('wakeLock' in navigator && !_wl) {
+        _wl = await navigator.wakeLock.request('screen');
+        _wl.addEventListener('release', function () { _wl = null; });
+      }
+    } else if (_wl) { var w = _wl; _wl = null; await w.release(); }
+  } catch (e) { _wl = null; }
+}
+document.addEventListener('visibilitychange', function () { if (!document.hidden && busy) keepAwake(true); });
+function waitVisible() {
+  return new Promise(function (res) {
+    if (!document.hidden) return res();
+    var f = function () { if (!document.hidden) { document.removeEventListener('visibilitychange', f); res(); } };
+    document.addEventListener('visibilitychange', f);
+  });
+}
+/* если iOS убил запрос из-за выключенного экрана — ждём возвращения и повторяем (до 2 раз) */
+var _chatRequestRaw = chatRequest;
+chatRequest = async function (provider, model, messages, temp, maxTokens) {
+  for (var a = 0; ; a++) {
+    var wasHidden = document.hidden;
+    var h = function () { if (document.hidden) wasHidden = true; };
+    document.addEventListener('visibilitychange', h);
+    try {
+      return await _chatRequestRaw(provider, model, messages, temp, maxTokens);
+    } catch (e) {
+      var net = e && (e.name === 'TypeError' || /Load failed|Failed to fetch|NetworkError/i.test(e.message || ''));
+      if (net && wasHidden && a < 2) { await waitVisible(); await new Promise(function (r) { setTimeout(r, 600); }); continue; }
+      throw e;
+    } finally { document.removeEventListener('visibilitychange', h); }
+  }
+};
+
 /* ===================== PROVIDERS / MODEL PICKERS (v6.2) ===================== */
 var _lastCat = '';
 var _modelsTried = {};
@@ -2796,7 +2902,155 @@ function autoLoadModels() {
   });
 }
 
+
+
+/* ===================== PROJECT EDITOR (состав и память проекта) ===================== */
+function openProjectEditor(id) {
+  var p = state.projects.find(function (x) { return x.id === id; });
+  if (!p) return;
+  closeAllModals();
+  document.getElementById('settingsTitle').textContent = p.name;
+  var crew = state.settings.orchestra.roles.filter(function (r) { return ['karyo', 'samurai', 'metsuke'].indexOf(r.id) < 0; });
+  var cur = Array.isArray(p.roles) ? p.roles : crew.filter(function (r) { return r.enabled; }).map(function (r) { return r.id; });
+  var pfiles = Array.isArray(p.files) ? p.files : [];
+  var fTotal = pfiles.reduce(function (n, f) { return n + f.content.length; }, 0);
+  var checks = crew.map(function (r) {
+    return '<label style="display:flex;gap:10px;align-items:center;padding:8px 0;font-size:13px;"><input type="checkbox" ' + (cur.indexOf(r.id) >= 0 ? 'checked' : '') +
+      ' onchange="toggleProjectRole(\'' + id + '\',\'' + r.id + '\',this.checked)"> <span>' + escapeHtml(r.title) + '</span></label>';
+  }).join('') || '<div style="color:var(--text-mute);font-size:12px;">Нет ролей. Добавь их в Настройки → Оркестр</div>';
+  document.getElementById('settingsBody').innerHTML =
+    '<button class="btn btn-secondary" style="font-size:12px;margin-bottom:14px;" onclick="openSettingsCat(\'projects\')">← К проектам</button>' +
+    '<div class="form-group"><label class="form-label">Инструкции проекта</label><textarea class="form-input" rows="4" onchange="projectField(\'' + id + '\',\'instructions\',this.value)">' + escapeHtml(p.instructions || '') + '</textarea></div>' +
+    '<div class="form-group"><label class="form-label">Память проекта (факты только для этого проекта, по одному на строку)</label><textarea class="form-input" rows="5" placeholder="Например: CRM для барбершопа, стек — чистый HTML" onchange="projectField(\'' + id + '\',\'memory\',this.value)">' + escapeHtml(p.memory || '') + '</textarea></div>' +
+    '<div style="font-size:11px;color:var(--text-mute);text-transform:uppercase;letter-spacing:1px;margin:20px 0 6px;">Файлы проекта · ' + fTotal.toLocaleString('ru-RU') + ' из ' + PROJECT_FILES_MAX.toLocaleString('ru-RU') + ' симв.</div>' +
+    (pfiles.map(function (f, i) {
+      return '<div style="display:flex;justify-content:space-between;align-items:center;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 10px;margin-bottom:6px;font-size:12px;"><span>📄 ' + escapeHtml(f.name) + ' · ' + f.content.length.toLocaleString('ru-RU') + '</span><button class="btn btn-danger" style="padding:3px 8px;font-size:11px;" onclick="delProjectFile(\'' + id + '\',' + i + ')">✕</button></div>';
+    }).join('') || '<div style="color:var(--text-mute);font-size:12px;margin-bottom:6px;">Нет файлов</div>') +
+    '<button class="btn btn-secondary btn-block" onclick="addProjectFile(\'' + id + '\')">+ Файл (текст, код)</button>' +
+    '<div style="font-size:11px;color:var(--text-mute);text-transform:uppercase;letter-spacing:1px;margin:20px 0 6px;">Состав отдела (оркестр)</div>' +
+    '<div style="font-size:11px;color:var(--text-mute);margin-bottom:6px;">Карё, Самурай и Мэцукэ участвуют всегда.' + (Array.isArray(p.roles) ? '' : ' Сейчас — общий состав из настроек.') + '</div>' +
+    checks +
+    (Array.isArray(p.roles) ? '<button class="btn btn-secondary btn-block" style="margin-top:10px;" onclick="resetProjectRoles(\'' + id + '\')">Вернуть общий состав</button>' : '');
+  document.getElementById('settingsModal').classList.add('show');
+}
+function projectField(id, f, v) {
+  var p = state.projects.find(function (x) { return x.id === id; });
+  if (p) { p[f] = v; saveState(); toast('Сохранено', 'success'); }
+}
+function toggleProjectRole(id, rid, on) {
+  var p = state.projects.find(function (x) { return x.id === id; });
+  if (!p) return;
+  if (!Array.isArray(p.roles)) p.roles = state.settings.orchestra.roles.filter(function (r) { return r.enabled && ['karyo', 'samurai', 'metsuke'].indexOf(r.id) < 0; }).map(function (r) { return r.id; });
+  var i = p.roles.indexOf(rid);
+  if (on && i < 0) p.roles.push(rid);
+  if (!on && i >= 0) p.roles.splice(i, 1);
+  saveState();
+}
+function resetProjectRoles(id) {
+  var p = state.projects.find(function (x) { return x.id === id; });
+  if (p) { delete p.roles; saveState(); openProjectEditor(id); }
+}
+
+
+/* ===================== FILES & CHAT→PROJECT ===================== */
+var PROJECT_FILES_MAX = 100000;
+function addProjectFile(id) {
+  var p = state.projects.find(function (x) { return x.id === id; });
+  if (!p) return;
+  var inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = '.txt,.md,.json,.csv,.js,.ts,.html,.css,.py,.xml,.yaml,.yml,.sql,text/*';
+  inp.onchange = function () {
+    var file = inp.files && inp.files[0]; if (!file) return;
+    var rd = new FileReader();
+    rd.onload = function (ev) {
+      var text = String(ev.target.result || '');
+      if (text.indexOf('\u0000') >= 0) return toast('Это не текстовый файл', 'error');
+      var total = (p.files || []).reduce(function (n, f) { return n + f.content.length; }, 0);
+      if (total + text.length > PROJECT_FILES_MAX) return toast('Не влезает: лимит ' + PROJECT_FILES_MAX.toLocaleString('ru-RU') + ' симв. на проект', 'error');
+      if (!Array.isArray(p.files)) p.files = [];
+      p.files.push({ name: file.name, content: text });
+      saveState(); toast('Файл добавлен', 'success'); openProjectEditor(id);
+    };
+    rd.readAsText(file);
+  };
+  inp.click();
+}
+function delProjectFile(id, i) {
+  var p = state.projects.find(function (x) { return x.id === id; });
+  if (p && p.files) { p.files.splice(i, 1); saveState(); openProjectEditor(id); }
+}
+function pickChatProject() {
+  closePlus();
+  var chat = state.chats.find(function (c) { return c.id === state.activeChatId; });
+  if (!chat) return toast('Сначала открой или создай чат', 'error');
+  closeAllModals();
+  document.getElementById('settingsTitle').textContent = 'Проект для чата';
+  var btn = function (pid, label, on) {
+    return '<button class="btn ' + (on ? 'btn-primary' : 'btn-secondary') + ' btn-block" style="margin-bottom:8px;text-align:left;" onclick="setChatProject(\'' + pid + '\')">' + label + '</button>';
+  };
+  document.getElementById('settingsBody').innerHTML =
+    btn('', 'Без проекта', !chat.projectId) +
+    state.projects.map(function (p) { return btn(p.id, p.icon + ' ' + escapeHtml(p.name), chat.projectId === p.id); }).join('') +
+    (state.projects.length ? '' : '<div style="color:var(--text-mute);font-size:12px;">Проектов пока нет. Создай через «+» → Проект</div>');
+  document.getElementById('settingsModal').classList.add('show');
+}
+function setChatProject(pid) {
+  var chat = state.chats.find(function (c) { return c.id === state.activeChatId; });
+  if (!chat) return;
+  chat.projectId = pid || null;
+  saveState(); renderChatList(); closeModal('settingsModal');
+  var p = pid && state.projects.find(function (x) { return x.id === pid; });
+  toast(p ? 'Чат в проекте «' + p.name + '»' : 'Чат вне проектов', 'success');
+}
+
+/* ===================== ROLE TEMPLATES ===================== */
+var ROLE_TEMPLATES = [
+  { id: 'gundzi', title: 'Гундзи (архитектор)', desc: 'выбирает стек и структуру', prompt: 'Ты военный советник и системный архитектор. Предложи структуру решения: компоненты, данные, стек, риски. Кратко, списком, без кода.' },
+  { id: 'daiku', title: 'Дайку (фронтенд)', desc: 'вёрстка и интерфейс', prompt: 'Ты плотник интерфейсов: фронтенд-разработчик. Делай адаптивную вёрстку под телефон, единый самодостаточный HTML с CSS и JS, аккуратный код.' },
+  { id: 'ronin', title: 'Ронин (фрилансер)', desc: 'точечные баги, скрипты, интеграции', prompt: 'Ты ронин-фрилансер. Решай одну узкую задачу: баг, скрипт, интеграция. Назови причину проблемы и дай минимальное исправление.' },
+  { id: 'kaji', title: 'Кадзи (сборка и деплой)', desc: 'GitHub Actions, сборка, публикация', prompt: 'Ты кузнец сборки: DevOps. Пиши рабочие конфиги GitHub Actions, скрипты сборки и инструкции по публикации, шаг за шагом.' },
+  { id: 'shokunin', title: 'Сёкунин (дизайнер)', desc: 'UI/UX, цвета, шрифты, макеты', prompt: 'Ты мастер-дизайнер UI/UX. Опиши макет: структуру экранов, палитру (HEX), шрифты, отступы, состояния кнопок. Либо выдай готовый HTML/CSS макета. Не меняй существующий стиль без просьбы.' },
+  { id: 'eshi', title: 'Эси (художник)', desc: 'иконки, SVG, промпты для картинок', prompt: 'Ты художник. Рисуй иконки и иллюстрации как чистый SVG (viewBox, без внешних ресурсов) или пиши детальные промпты для генератора картинок: стиль, композиция, цвета, формат.' },
+  { id: 'shoki', title: 'Сёки (писарь)', desc: 'документация и тексты', prompt: 'Ты писарь: технический писатель. Пиши понятную документацию, README, инструкции и тексты интерфейса простым языком.' }
+];
+function showRoleTemplates() {
+  var box = document.getElementById('roleTpls'); if (!box) return;
+  var have = state.settings.orchestra.roles.map(function (r) { return r.id; });
+  box.innerHTML = ROLE_TEMPLATES.filter(function (t) { return have.indexOf(t.id) < 0; }).map(function (t) {
+    return '<button class="btn btn-secondary btn-block" style="margin-top:8px;text-align:left;" onclick="addRoleTemplate(\'' + t.id + '\')"><b>' + escapeHtml(t.title) + '</b><br><span style="font-size:11px;opacity:.7;">' + escapeHtml(t.desc) + '</span></button>';
+  }).join('') || '<div style="color:var(--text-mute);font-size:12px;padding:10px;">Все шаблоны уже добавлены</div>';
+}
+function addRoleTemplate(id) {
+  var t = ROLE_TEMPLATES.find(function (x) { return x.id === id; }); if (!t) return;
+  var base = getOrchestraRole('samurai') || {};
+  var o = state.settings.orchestra;
+  o.removed = (o.removed || []).filter(function (x) { return x !== id; });
+  o.roles.push({ id: t.id, title: t.title, desc: t.desc, prompt: t.prompt, model: base.model || 'openrouter/free', providerId: base.providerId || '', enabled: true });
+  saveState(); toast('Роль добавлена: ' + t.title, 'success'); openSettingsCat('orchestra');
+}
+async function addOrchestraRole() {
+  var title = await showInputModal({ title: 'Название роли', desc: 'Например: Тэнгу (безопасность)' }); if (!title) return;
+  var desc = await showInputModal({ title: 'Коротко: что умеет', desc: 'Карё увидит это при распределении шагов' }); if (desc === null) return;
+  var prompt = await showInputModal({ title: 'Промпт роли', multiline: true }); if (!prompt) return;
+  var base = getOrchestraRole('samurai') || {};
+  state.settings.orchestra.roles.push({ id: 'r' + Date.now().toString(36), title: title, desc: desc || '', prompt: prompt, model: base.model || 'openrouter/free', providerId: base.providerId || '', enabled: true });
+  saveState(); openSettingsCat('orchestra');
+}
+function delOrchestraRole(ri) {
+  var o = state.settings.orchestra, r = o.roles[ri]; if (!r) return;
+  if (!confirm('Удалить роль «' + r.title + '»?')) return;
+  o.removed = (o.removed || []).concat([r.id]);
+  o.roles.splice(ri, 1); saveState(); openSettingsCat('orchestra');
+}
+
 /* ===================== ORCHESTRA ===================== */
+function toggleOrchCheckAlways(el) {
+  state.settings.orchestra.checkAlways = !state.settings.orchestra.checkAlways;
+  el.classList.toggle('on', state.settings.orchestra.checkAlways);
+  saveState();
+}
+
 function toggleOrchestraEnabled(el) {
   state.settings.orchestra.enabled = !state.settings.orchestra.enabled;
   el.classList.toggle('on', state.settings.orchestra.enabled);
@@ -2877,6 +3131,7 @@ async function orchestraRequest(provider, role, messages, temp, maxTokens) {
   var model = (role && role.model) || 'openrouter/free';
   var prov = resolveProvider(role && role.providerId, model, null, provider) || provider;
   var roleName = (role && role.title) ? role.title.split(' ')[0] : 'Роль';
+  usageLabel = roleName;
   var models = [model].concat(isOR(prov) ? FALLBACK_MODELS : []).filter(function (v, i, a) {
     return a.indexOf(v) === i;
   });
@@ -2895,7 +3150,7 @@ async function orchestraRequest(provider, role, messages, temp, maxTokens) {
   throw lastErr || new Error(roleName + ': все модели недоступны');
 }
 
-async function runOrchestra(chat, provider, status) {
+async function runOrchestra(chat, provider, status, ctxSys, ctxLite) {
   var orch = state.settings.orchestra;
   var karyo = getOrchestraRole('karyo');
   var samurai = getOrchestraRole('samurai');
@@ -2914,12 +3169,29 @@ async function runOrchestra(chat, provider, status) {
     task += '\n\nФайл ' + lastUser.file.name + ':\n```\n' + String(lastUser.file.content).slice(0, getFileMax()) + '\n```';
   }
   if (!task.trim()) throw new Error('Нет задачи');
+  var ctx = ctxSys ? '\n\n[Контекст пользователя: память, проект, навыки]\n' + ctxSys : '';
+  var liteSrc = (ctxLite != null) ? ctxLite : ctxSys;
+  var ctxLiteTxt = liteSrc ? '\n\n[Контекст пользователя: память и инструкции]\n' + liteSrc : '';
+  var prevAll = chat.messages.filter(function (m) { return !m.thinking && !m.err && m.content && m !== lastUser; });
+  var fmtPrev = function (arr, lim) { return arr.map(function (m) { return (m.role === 'user' ? 'Пользователь' : 'Ассистент') + ': ' + String(m.content).slice(0, lim); }).join('\n'); };
+  var ctxPlan = ctxLiteTxt;
+  if (prevAll.length) ctxPlan += '\n\n[Недавний диалог]\n' + fmtPrev(prevAll.slice(-2), 600);
+  if (prevAll.length) ctx += '\n\n[Недавний диалог]\n' + fmtPrev(prevAll.slice(-6), 1500);
+  var taskShort = task.length > 4000 ? task.slice(0, 4000) + '\n[…остальное (файл) обрезано для этой роли]' : task;
+  var proj = chat.projectId && state.projects.find(function (p) { return p.id === chat.projectId; });
+  var crew = (orch.roles || []).filter(function (r) {
+    if (r.id === 'karyo' || r.id === 'metsuke') return false;
+    if (r.id === 'samurai') return true;
+    if (proj && Array.isArray(proj.roles)) return proj.roles.indexOf(r.id) >= 0;
+    return r.enabled;
+  });
+  var crewTxt = '\n\nДоступные роли (поле role = id): ' + crew.map(function (r) { return r.id + ' — ' + r.title + (r.desc ? ': ' + r.desc : ''); }).join('; ') + '. Используй только эти id.';
 
   // 1. Карё планирует
   status('Карё планирует…');
   var planMsgs = [
-    { role: 'system', content: (karyo && karyo.prompt) || 'Разбей задачу. Ответь только JSON: {"steps":[{"role":"samurai|ashigaru","task":"..."}]}' },
-    { role: 'user', content: task }
+    { role: 'system', content: ((karyo && karyo.prompt) || 'Разбей задачу. Ответь только JSON: {"steps":[{"role":"samurai","task":"..."}]}') + crewTxt + ctxPlan },
+    { role: 'user', content: taskShort }
   ];
   var planRes = await orchestraRequest(provider, karyo || { model: 'openrouter/free' }, planMsgs, 0.3, 1024);
   var plan = parseOrchestraJson(planRes.content);
@@ -2932,16 +3204,16 @@ async function runOrchestra(chat, provider, status) {
   var contextSoFar = '';
   for (var si = 0; si < steps.length; si++) {
     var step = steps[si];
-    var roleId = (step.role === 'ashigaru') ? 'ashigaru' : 'samurai';
+    var roleId = String(step.role || 'samurai').toLowerCase();
     var role = getOrchestraRole(roleId);
-    if (!role || !role.enabled) role = samurai || { model: 'openrouter/free', prompt: 'Выполни задачу.' };
-    status((roleId === 'ashigaru' ? 'Ашигару' : 'Самурай') + ' пишет (шаг ' + (si + 1) + '/' + steps.length + ')…');
+    if (!role || crew.indexOf(role) < 0) role = samurai || { model: 'openrouter/free', prompt: 'Выполни задачу.' };
+    status(String(role.title || roleId).split(' ')[0] + ' работает (шаг ' + (si + 1) + '/' + steps.length + ')…');
     var stepUser = 'Задача пользователя:\n' + task + '\n\nТвой шаг:\n' + String(step.task || task);
     if (contextSoFar) {
       stepUser += '\n\nУже сделано:\n' + contextSoFar;
     }
     var stepMsgs = [
-      { role: 'system', content: role.prompt || '' },
+      { role: 'system', content: (role.prompt || '') + ctx },
       { role: 'user', content: stepUser }
     ];
     var stepRes = await orchestraRequest(provider, role, stepMsgs, 0.5, 8192);
@@ -2955,12 +3227,13 @@ async function runOrchestra(chat, provider, status) {
   var round = 0;
 
   // 3. Мэцукэ + исправления
-  if (metsuke && metsuke.enabled) {
+  var skippedNoCode = !!(metsuke && metsuke.enabled && !orch.checkAlways && !/```/.test(finalContent));
+  if (metsuke && metsuke.enabled && !skippedNoCode) {
     for (round = 1; round <= orch.maxRounds; round++) {
       status('Мэцукэ проверяет (круг ' + round + ')…');
       var checkMsgs = [
-        { role: 'system', content: metsuke.prompt || 'Проверь. Ответь только JSON: {"ok":true|false,"issues":[{"quote":"...","fix":"..."}]}' },
-        { role: 'user', content: 'Задача:\n' + task + '\n\nРезультат:\n' + finalContent }
+        { role: 'system', content: (metsuke.prompt || 'Проверь. Ответь только JSON: {"ok":true|false,"issues":[{"quote":"...","fix":"..."}]}') + ctxLiteTxt },
+        { role: 'user', content: 'Задача:\n' + taskShort + '\n\nРезультат:\n' + finalContent }
       ];
       var checkRes = await orchestraRequest(provider, metsuke, checkMsgs, 0.2, 2048);
       var verdict = parseOrchestraJson(checkRes.content);
@@ -2981,7 +3254,7 @@ async function runOrchestra(chat, provider, status) {
         return (idx + 1) + '. «' + (iss.quote || '') + '» → ' + (iss.fix || '');
       }).join('\n');
       var fixMsgs = [
-        { role: 'system', content: (samurai && samurai.prompt) || 'Исправь код/текст по замечаниям.' },
+        { role: 'system', content: ((samurai && samurai.prompt) || 'Исправь код/текст по замечаниям.') + ctx },
         { role: 'user', content: 'Исходная задача:\n' + task + '\n\nТекущий результат:\n' + finalContent + '\n\nЗамечания:\n' + fixText + '\n\nВерни исправленную полную версию.' }
       ];
       var fixRes = await orchestraRequest(provider, samurai || { model: 'openrouter/free' }, fixMsgs, 0.4, 8192);
@@ -2991,7 +3264,7 @@ async function runOrchestra(chat, provider, status) {
 
   var footer = '\n\n_' + (issuesCount < 0
     ? 'Проверка не удалась: проверяющий вернул не JSON'
-    : (!round ? 'Проверка выключена' : 'Проверено: ' + round + ' круг(а), замечаний: ' + issuesCount)) + '_';
+    : (skippedNoCode ? 'Проверка пропущена: в ответе нет кода' : !round ? 'Проверка выключена' : 'Проверено: ' + round + ' круг(а), замечаний: ' + issuesCount)) + '_';
   return finalContent + footer;
 }
 
