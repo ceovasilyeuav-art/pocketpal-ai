@@ -1,13 +1,13 @@
 import React from 'react';
-import { View, StyleSheet, Platform, StatusBar } from 'react-native';
-import { WebView } from 'react-native-webview';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {StyleSheet, Platform, StatusBar} from 'react-native';
+import {WebView} from 'react-native-webview';
+import {SafeAreaView} from 'react-native-safe-area-context';
 
 const MyAIStudioScreen = () => {
-  // Загружаем локальный HTML из assets
-  const htmlSource = Platform.OS === 'ios'
-    ? require('../assets/myai-studio.html')
-    : { uri: 'file:///android_asset/myai-studio.html' };
+  const htmlSource =
+    Platform.OS === 'ios'
+      ? require('../assets/myai-studio.html')
+      : {uri: 'file:///android_asset/myai-studio.html'};
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
@@ -24,9 +24,7 @@ const MyAIStudioScreen = () => {
         startInLoadingState={true}
         scalesPageToFit={true}
         setSupportMultipleWindows={false}
-        // Важно для работы localStorage и API внутри HTML
-        onMessage={(event) => {
-          // Можно потом добавить обмен сообщениями с нативом
+        onMessage={event => {
           console.log('Message from WebView:', event.nativeEvent.data);
         }}
       />
