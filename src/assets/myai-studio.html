@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>MyAI Studio</title>
+<title>MyAI Studio v8.1</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'">
@@ -242,6 +242,11 @@ textarea.form-input { resize: vertical; min-height: 80px; font-family: inherit; 
 .toast.error { border-color: var(--danger); }
 @keyframes toastIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
 
+.msg-video { width: 100%; max-width: 320px; border-radius: var(--radius); display: block; margin: 6px 0; background: #000; }
+.img-save-row { margin: 4px 0 8px; }
+.img-save-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 10px; background: var(--accent); color: #fff; border: none; font-size: 13px; font-weight: 600; cursor: pointer; }
+.viewer-save { position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%); padding: 12px 22px; border-radius: 12px; background: var(--accent); color: #fff; border: none; font-size: 15px; font-weight: 600; z-index: 2; }
+.viewer-hint { position: absolute; bottom: 8px; left: 0; right: 0; text-align: center; color: rgba(255,255,255,0.5); font-size: 11px; }
 .image-viewer { position: fixed; inset: 0; background: rgba(0,0,0,0.95); z-index: 400; display: none; align-items: center; justify-content: center; padding: 20px; }
 .image-viewer.show { display: flex; }
 .image-viewer img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--radius); }
@@ -288,6 +293,15 @@ textarea.form-input { resize: vertical; min-height: 80px; font-family: inherit; 
   .msg-actions { opacity: 1; }
   .chat-actions { opacity: 1; }
 }
+
+.img-aspect { padding:10px 6px; background:var(--surface-2); border:1px solid var(--border); border-radius:10px; font-size:13px; font-weight:600; line-height:1.25; color:var(--text-dim); }
+.img-aspect.on { border-color:var(--accent); background:var(--accent-soft); color:var(--text); }
+.ref-slots { display:flex; flex-wrap:wrap; gap:8px; }
+.ref-slot { width:72px; height:72px; border-radius:10px; border:1px dashed var(--border-2); background:var(--surface-2); display:flex; align-items:center; justify-content:center; position:relative; overflow:hidden; cursor:pointer; }
+.ref-slot img { width:100%; height:100%; object-fit:cover; }
+.ref-slot .ref-add { font-size:22px; color:var(--text-mute); }
+.ref-slot .ref-x { position:absolute; top:2px; right:2px; width:20px; height:20px; border-radius:50%; background:rgba(0,0,0,.65); color:#fff; font-size:12px; display:flex; align-items:center; justify-content:center; }
+
 </style>
 </head>
 <body>
@@ -322,7 +336,7 @@ textarea.form-input { resize: vertical; min-height: 80px; font-family: inherit; 
 <div id="splash">
   <div class="logo-wrap"><img class="app-logo header-logo" alt="MyAI Studio"></div>
   <h1>MyAI Studio</h1>
-  <div class="sub">v7.7 · ПУТЬ САМУРАЯ</div>
+  <div class="sub">v8.3 · ПУТЬ САМУРАЯ</div>
 </div>
 
 <header>
@@ -425,6 +439,14 @@ textarea.form-input { resize: vertical; min-height: 80px; font-family: inherit; 
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
       <span>Камера</span>
     </div>
+    <div class="plus-item" onclick="openVideoGen()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="14" height="14" rx="2"/><polygon points="22 7 16 12 22 17 22 7"/></svg>
+      <span>Видео</span>
+    </div>
+    <div class="plus-item" onclick="openImageGen()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+      <span>Сгенерировать</span>
+    </div>
     <div class="plus-item" onclick="createProject()">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
       <span>Проект</span>
@@ -440,6 +462,108 @@ textarea.form-input { resize: vertical; min-height: 80px; font-family: inherit; 
     <div class="plus-item" onclick="closePlus();openRegistry()">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
       <span>Модели</span>
+    </div>
+  </div>
+</div>
+
+
+<!-- Image Gen Modal -->
+<div class="modal-overlay" id="imageGenModal">
+  <div class="modal" style="max-height:92vh;">
+    <div class="modal-header">
+      <div class="modal-title">🖼 Генерация картинки</div>
+      <button class="modal-close" onclick="closeModal('imageGenModal')">✕</button>
+    </div>
+    <div class="modal-body" style="padding:14px 16px 20px;overflow-y:auto;">
+      <div class="form-group">
+        <label class="form-label">Модель</label>
+        <select class="form-input" id="imgGenModel" onchange="onImgModelChange()">
+          <option value="seedream-5-flash">Seedream 5 Flash · 0.08 BYN · текст</option>
+          <option value="flux-3-image-klein">FLUX 3 Klein · 0.04 BYN · текст</option>
+          <option value="nano-banana-3">Nano Banana 3 · 0.10 BYN · текст + референсы</option>
+          <option value="flux-2-pro">FLUX.2 Pro · 0.15 BYN · текст</option>
+          <option value="gpt-image-2">GPT-Image-2 · 0.15 BYN · текст + референсы</option>
+          <option value="qwen-image-3">Qwen Image 3 · 0.15 BYN · текст</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Соотношение сторон</label>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;" id="imgAspectGrid">
+          <button type="button" class="btn img-aspect on" data-aspect="1:1" data-size="1024x1024" onclick="pickAspect(this)">1:1<br><span style="font-size:10px;opacity:.7">квадрат</span></button>
+          <button type="button" class="btn img-aspect" data-aspect="9:16" data-size="1024x1792" onclick="pickAspect(this)">9:16<br><span style="font-size:10px;opacity:.7">сторис</span></button>
+          <button type="button" class="btn img-aspect" data-aspect="16:9" data-size="1792x1024" onclick="pickAspect(this)">16:9<br><span style="font-size:10px;opacity:.7">видео</span></button>
+          <button type="button" class="btn img-aspect" data-aspect="2:3" data-size="1024x1536" onclick="pickAspect(this)">2:3<br><span style="font-size:10px;opacity:.7">портрет</span></button>
+          <button type="button" class="btn img-aspect" data-aspect="3:2" data-size="1536x1024" onclick="pickAspect(this)">3:2<br><span style="font-size:10px;opacity:.7">фото</span></button>
+          <button type="button" class="btn img-aspect" data-aspect="4:5" data-size="1080x1350" onclick="pickAspect(this)">4:5<br><span style="font-size:10px;opacity:.7">пост</span></button>
+        </div>
+        <input type="hidden" id="imgGenSize" value="1024x1024">
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Описание</label>
+        <textarea class="form-input" id="imgGenPrompt" rows="3" placeholder="Я на яхте на закате, кинематографичный свет"></textarea>
+      </div>
+
+      <div id="imgRefSection">
+        <div style="font-size:12px;font-weight:600;margin:8px 0 6px;color:var(--text-dim);">Референсы <span id="imgRefHint" style="font-weight:400;color:var(--text-mute);">(если модель поддерживает)</span></div>
+
+        <div class="form-group">
+          <label class="form-label">Персонаж (лицо / ракурсы) — до 4</label>
+          <div id="refCharSlots" class="ref-slots"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Сцена / объект — до 3</label>
+          <div id="refSceneSlots" class="ref-slots"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Стиль — до 2</label>
+          <div id="refStyleSlots" class="ref-slots"></div>
+        </div>
+      </div>
+
+      <button class="btn btn-primary btn-block" id="imgGenBtn" onclick="runImageGen()">Сгенерировать</button>
+      <div id="imgGenStatus" style="margin-top:10px;font-size:12px;color:var(--text-mute);"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Video Gen Modal -->
+<div class="modal-overlay" id="videoGenModal">
+  <div class="modal" style="max-height:92vh;">
+    <div class="modal-header">
+      <div class="modal-title">🎬 Генерация видео</div>
+      <button class="modal-close" onclick="closeModal('videoGenModal')">✕</button>
+    </div>
+    <div class="modal-body" style="padding:14px 16px 20px;overflow-y:auto;">
+      <div class="form-group">
+        <label class="form-label">Модель (id из каталога провайдера)</label>
+        <input class="form-input" id="vgModel" placeholder="например sora-2, veo-3, kling-v2…" autocapitalize="off" autocorrect="off">
+      </div>
+      <div class="form-group" style="display:flex;gap:8px;">
+        <div style="flex:1"><label class="form-label">Секунд</label>
+          <select class="form-input" id="vgSeconds"><option>4</option><option>5</option><option selected>8</option><option>10</option><option>12</option><option>15</option></select></div>
+        <div style="flex:1"><label class="form-label">Формат</label>
+          <select class="form-input" id="vgSize"><option value="1280x720">16:9 горизонт</option><option value="720x1280">9:16 вертикаль</option><option value="1024x1024">1:1 квадрат</option></select></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Описание видео</label>
+        <textarea class="form-input" id="vgPrompt" rows="3" placeholder="Камера медленно приближается, листья колышутся на ветру"></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Первый кадр (необязательно)</label>
+        <div id="vgFrameBox" style="display:flex;align-items:center;gap:10px;">
+          <img id="vgFrameImg" style="display:none;width:64px;height:64px;object-fit:cover;border-radius:8px;" alt="">
+          <button type="button" class="btn btn-secondary" onclick="vgPickFrame()">📷 Выбрать фото</button>
+          <button type="button" class="btn btn-secondary" id="vgFrameClear" style="display:none" onclick="vgSetFrame(null)">✕</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">ID задачи (заполняется само; если связь оборвалась, нажми «Сгенерировать» ещё раз, и приложение заберёт готовое видео, не создавая новое)</label>
+        <input class="form-input" id="vgJobId" placeholder="пусто = новая генерация" autocapitalize="off" autocorrect="off">
+      </div>
+      <button class="btn btn-primary btn-block" id="vgBtn" onclick="runVideoGen()">Сгенерировать</button>
+      <div id="vgStatus" style="margin-top:10px;font-size:12px;color:var(--text-mute);white-space:pre-wrap;"></div>
     </div>
   </div>
 </div>
@@ -538,6 +662,8 @@ textarea.form-input { resize: vertical; min-height: 80px; font-family: inherit; 
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
   </button>
   <img id="viewerImg" src="" alt="">
+  <button class="viewer-save" onclick="event.stopPropagation();saveImage(document.getElementById('viewerImg').src)">💾 Сохранить в Фото</button>
+  <div class="viewer-hint">или зажми картинку пальцем → «Сохранить в Фото»</div>
 </div>
 
 <div class="search-overlay" id="searchOverlay" onclick="if(event.target===this)closeSearch()">
@@ -912,9 +1038,108 @@ function loadState() {
   });
 }
 
+/* ===================== MEDIA STORE (IndexedDB, v8.2.2) =====================
+   Картинки лежат в IndexedDB (там гигабайты), а в localStorage остаётся только ссылка «idb:id».
+   В памяти приложения картинки по-прежнему обычные data-URL, поэтому остальной код не менялся. */
+var mediaDB = null, mediaSaved = {}, mediaPending = {}, mediaResavePending = false;
+
+function openMediaDB() {
+  return new Promise(function (resolve) {
+    try {
+      if (!window.indexedDB) return resolve(null);
+      var req = indexedDB.open('myai_media', 1);
+      req.onupgradeneeded = function () { req.result.createObjectStore('media'); };
+      req.onsuccess = function () { mediaDB = req.result; resolve(mediaDB); };
+      req.onerror = function () { resolve(null); };
+      req.onblocked = function () { resolve(null); };
+    } catch (e) { resolve(null); }
+  });
+}
+
+function mediaSig(v) { return v.length + ':' + v.slice(40, 72) + v.slice(-24); }
+
+function mediaPut(id, val) {
+  try {
+    var tx = mediaDB.transaction('media', 'readwrite');
+    tx.objectStore('media').put(val, id);
+    tx.oncomplete = function () {
+      mediaSaved[id] = 1;
+      // картинка надёжно записана: пересохраняем состояние уже со ссылкой вместо данных
+      if (!mediaResavePending) {
+        mediaResavePending = true;
+        setTimeout(function () { mediaResavePending = false; saveState(); }, 200);
+      }
+    };
+    tx.onerror = tx.onabort = function () { delete mediaPending[id]; };
+  } catch (e) { delete mediaPending[id]; }
+}
+
+// Заменяет картинки в JSON на ссылки, но только когда они точно записаны в IndexedDB
+function mediaReplacer(key, v) {
+  if ((key === 'image' || key === 'code') && typeof v === 'string' && v.indexOf('data:image') === 0 && mediaDB) {
+    var sig = mediaSig(v);
+    if (!this.mediaId || this.mediaSig !== sig) {
+      this.mediaId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      this.mediaSig = sig;
+    }
+    var id = this.mediaId;
+    if (mediaSaved[id]) return 'idb:' + id;
+    if (!mediaPending[id]) { mediaPending[id] = 1; mediaPut(id, v); }
+  }
+  return v;
+}
+
+// После загрузки: подтягивает картинки по ссылкам из IndexedDB обратно в состояние
+function hydrateMedia() {
+  return openMediaDB().then(function (db) {
+    var refs = [];
+    (function walk(o) {
+      if (!o || typeof o !== 'object') return;
+      for (var k in o) {
+        var v = o[k];
+        if (typeof v === 'string') {
+          if ((k === 'image' || k === 'code') && /^idb:[\w-]+$/.test(v)) refs.push([o, k, v.slice(4)]);
+        } else if (v && typeof v === 'object') walk(v);
+      }
+    })({ chats: state.chats, artifacts: state.artifacts, projects: state.projects });
+    if (!refs.length || !db) return;
+    var used = {};
+    return Promise.all(refs.map(function (r) {
+      return new Promise(function (res) {
+        try {
+          var q = db.transaction('media').objectStore('media').get(r[2]);
+          q.onsuccess = function () {
+            var val = q.result;
+            used[r[2]] = 1;
+            mediaSaved[r[2]] = 1;
+            if (typeof val === 'string') { r[0][r[1]] = val; r[0].mediaId = r[2]; r[0].mediaSig = mediaSig(val); }
+            else r[0][r[1]] = '';
+            res();
+          };
+          q.onerror = function () { res(); };
+        } catch (e) { res(); }
+      });
+    })).then(function () {
+      // уборка: удаляем картинки, на которые больше нет ссылок (например, из удалённых чатов)
+      try {
+        var tx = db.transaction('media', 'readwrite');
+        var st = tx.objectStore('media');
+        var kq = st.getAllKeys();
+        var usedVid = {};
+        (state.chats || []).forEach(function (c) { (c.messages || []).forEach(function (m) { if (m && m.video) usedVid[m.video] = 1; }); });
+        kq.onsuccess = function () {
+          (kq.result || []).forEach(function (key) {
+            if (String(key).indexOf('vid_') === 0 ? !usedVid[key] : !used[key]) st.delete(key);
+          });
+        };
+      } catch (e) {}
+    });
+  }).catch(function () {});
+}
+
 function saveState() {
   try {
-    localStorage.setItem('myai_v60', JSON.stringify(state));
+    localStorage.setItem('myai_v60', JSON.stringify(state, mediaReplacer));
   } catch (e) {
     toast('Память браузера заполнена. Сделай экспорт и удали старые чаты.', 'error');
   }
@@ -1177,7 +1402,16 @@ function renderMessage(m, idx) {
     var thinking = m.thinking
       ? '<div class="thinking"><div class="thinking-dots"><span></span><span></span><span></span></div><span>Думает...</span></div>'
       : '';
-    var contentHtml = m.thinking ? '' : (m.err ? escapeHtml(m.content || '') : renderMarkdown(m.content || ''));
+    var imgBlock = m.image
+      ? '<div class="msg-image" onclick="viewImage(\'' + escapeAttr(m.image) + '\')"><img src="' + escapeAttr(m.image) + '" alt=""></div>' +
+        '<div class="img-save-row"><button class="img-save-btn" onclick="saveMsgImage(' + idx + ')">💾 Сохранить в Фото</button> ' +
+        '<button class="img-save-btn" style="background:#555" onclick="openVideoGen(' + idx + ')">🎬 Оживить</button></div>'
+      : '';
+    var vidBlock = m.video
+      ? '<video class="msg-video" controls playsinline preload="metadata" data-vid="' + escapeAttr(m.video) + '"></video>' +
+        '<div class="img-save-row"><button class="img-save-btn" onclick="saveMsgVideo(' + idx + ')">💾 Сохранить видео</button></div>'
+      : '';
+    var contentHtml = m.thinking ? '' : (m.err ? escapeHtml(m.content || '') : (imgBlock + vidBlock + renderMarkdown(m.content || '')));
     var meta = m.provider
       ? '<div class="msg-meta">' + escapeHtml(m.provider) + ' · ' +
         new Date(m.ts || Date.now()).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) + '</div>'
@@ -2741,7 +2975,7 @@ function openSettingsCat(cat) {
       '<button class="btn btn-secondary btn-block" onclick="exportAll()" style="margin-bottom:10px;">📦 Экспорт всех данных (без ключей)</button>' +
       '<button class="btn btn-secondary btn-block" onclick="document.getElementById(\'importFile2\').click()" style="margin-bottom:10px;">📥 Импорт данных</button>' +
       '<input type="file" id="importFile2" accept=".json" style="display:none" onchange="importData(event)">' +
-      '<button class="btn btn-danger btn-block" onclick="if(confirm(\'Удалить ВСЕ данные?\')){localStorage.clear();location.reload();}">🗑 Сбросить всё</button>' +
+      '<button class="btn btn-danger btn-block" onclick="if(confirm(\'Удалить ВСЕ данные?\')){localStorage.clear();try{indexedDB.deleteDatabase(\'myai_media\')}catch(e){}location.reload();}">🗑 Сбросить всё</button>' +
       '<div style="margin-top:24px;padding:14px;background:var(--surface-2);border-radius:var(--radius);font-size:12px;color:var(--text-dim);">' +
       '<strong>Статистика:</strong><br>Чатов: ' + state.chats.length +
       '<br>Проектов: ' + state.projects.length +
@@ -2752,7 +2986,7 @@ function openSettingsCat(cat) {
       '<div style="text-align:center;padding:20px 0;">' +
       '<img class="app-logo header-logo" src="' + APP_LOGO + '" alt="MyAI Studio" style="width:60px;height:60px;">' +
       '<h3 style="margin:16px 0 4px;">MyAI Studio</h3>' +
-      '<div style="color:var(--text-mute);font-size:12px;letter-spacing:2px;">v7.7 · ПУТЬ САМУРАЯ</div></div>' +
+      '<div style="color:var(--text-mute);font-size:12px;letter-spacing:2px;">v8.3 · ПУТЬ САМУРАЯ</div></div>' +
       '<div style="padding:14px;background:var(--surface-2);border-radius:var(--radius);font-size:12px;color:var(--text-dim);line-height:1.7;">' +
       'Рабочее пространство с AI.<br><br><strong>Возможности:</strong><br>' +
       '• Веб-поиск (Tavily → DDG → Jina → Wiki)<br>' +
@@ -3751,15 +3985,598 @@ function importData(e) {
   reader.readAsText(file);
 }
 
+
+/* ===================== IMAGE GENERATION (v8.1) ===================== */
+var IMAGE_PRICES = {
+  'flux-3-image-klein': 0.04,
+  'seedream-5-flash': 0.08,
+  'nano-banana-3': 0.10,
+  'flux-2-pro': 0.15,
+  'gpt-image-2': 0.15,
+  'qwen-image-3': 0.15
+};
+
+/* models that accept reference images via chat/completions multimodal */
+var IMAGE_REF_MODELS = {
+  'nano-banana-3': true,
+  'gpt-image-2': true
+};
+
+var imgRefs = { character: [], scene: [], style: [] };
+var IMG_REF_LIMITS = { character: 4, scene: 3, style: 2 };
+
+
+/* ===================== SAVE IMAGE (v8.2.1) ===================== */
+function dataUrlToBlob(u) {
+  var p = u.split(',');
+  var mime = (p[0].match(/:(.*?);/) || [])[1] || 'image/jpeg';
+  var bin = atob(p[1]);
+  var n = bin.length, arr = new Uint8Array(n);
+  while (n--) arr[n] = bin.charCodeAt(n);
+  return new Blob([arr], { type: mime });
+}
+
+function saveMsgImage(idx) {
+  var chat = getActiveChat();
+  var m = chat && chat.messages[idx];
+  if (m && m.image) saveImage(m.image);
+}
+
+async function saveImage(src) {
+  try {
+    var blob;
+    if (src.indexOf('data:') === 0) blob = dataUrlToBlob(src);
+    else { var r = await fetch(src); blob = await r.blob(); }
+    var ext = blob.type.indexOf('png') > -1 ? 'png' : (blob.type.indexOf('webp') > -1 ? 'webp' : 'jpg');
+    var name = 'myai_' + Date.now() + '.' + ext;
+    var file = new File([blob], name, { type: blob.type });
+    // iPhone / Android: системное меню «Поделиться» → «Сохранить изображение»
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    // Компьютер: обычное скачивание
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    toast('Картинка скачана', 'success');
+  } catch (e) {
+    viewImage(src);
+    toast('Открыл картинку: зажми её пальцем → «Сохранить в Фото»');
+  }
+}
+
+/* ===================== IMAGE HELPERS (v8.2) ===================== */
+// Уменьшает картинку (dataURL) до maxSide по длинной стороне и кодирует в JPEG
+function shrinkImage(dataUrl, maxSide, quality) {
+  return new Promise(function (resolve) {
+    var done = false;
+    var finish = function (v) { if (!done) { done = true; resolve(v); } };
+    setTimeout(function () { finish(dataUrl); }, 10000); // страховка: не зависать, если картинка не грузится
+    try {
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+          var k = Math.min(1, maxSide / Math.max(w, h));
+          var cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+          var cv = document.createElement('canvas');
+          cv.width = cw; cv.height = ch;
+          var ctx = cv.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(img, 0, 0, cw, ch);
+          finish(cv.toDataURL('image/jpeg', quality));
+        } catch (e) { finish(dataUrl); }
+      };
+      img.onerror = function () { finish(dataUrl); };
+      img.src = dataUrl;
+    } catch (e) { finish(dataUrl); }
+  });
+}
+function mb(n) { return (n / 1048576).toFixed(1); }
+
+function openImageGen() {
+  closePlus();
+  var ta = document.getElementById('imgGenPrompt');
+  var inp = document.getElementById('promptInput');
+  if (ta && inp && !ta.value) ta.value = inp.value || '';
+  renderRefSlots();
+  onImgModelChange();
+  openModal('imageGenModal');
+}
+
+function pickAspect(btn) {
+  document.querySelectorAll('.img-aspect').forEach(function (b) { b.classList.remove('on'); });
+  btn.classList.add('on');
+  document.getElementById('imgGenSize').value = btn.getAttribute('data-size') || '1024x1024';
+}
+
+function onImgModelChange() {
+  var model = (document.getElementById('imgGenModel') || {}).value || '';
+  var ok = !!IMAGE_REF_MODELS[model];
+  var sec = document.getElementById('imgRefSection');
+  var hint = document.getElementById('imgRefHint');
+  if (sec) sec.style.opacity = ok ? '1' : '0.55';
+  if (hint) hint.textContent = ok
+    ? '— можно прикрепить фото'
+    : '— эта модель только по тексту (референсы будут проигнорированы)';
+}
+
+function renderRefSlots() {
+  ['character', 'scene', 'style'].forEach(function (kind) {
+    var host = document.getElementById(
+      kind === 'character' ? 'refCharSlots' : kind === 'scene' ? 'refSceneSlots' : 'refStyleSlots'
+    );
+    if (!host) return;
+    var list = imgRefs[kind];
+    var lim = IMG_REF_LIMITS[kind];
+    var html = '';
+    list.forEach(function (dataUrl, i) {
+      html += '<div class="ref-slot"><img src="' + dataUrl + '" alt="">' +
+        '<button type="button" class="ref-x" onclick="removeRef(\'' + kind + '\',' + i + ')">✕</button></div>';
+    });
+    if (list.length < lim) {
+      html += '<div class="ref-slot" onclick="addRef(\'' + kind + '\')"><span class="ref-add">+</span></div>';
+    }
+    host.innerHTML = html;
+  });
+}
+
+function addRef(kind) {
+  var model = (document.getElementById('imgGenModel') || {}).value || '';
+  if (!IMAGE_REF_MODELS[model]) {
+    toast('Эта модель не принимает референсы — смени модель', 'error');
+    return;
+  }
+  if (imgRefs[kind].length >= IMG_REF_LIMITS[kind]) return;
+  var inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = 'image/*';
+  inp.multiple = kind === 'character';
+  inp.onchange = function () {
+    var files = Array.prototype.slice.call(inp.files || []);
+    files.forEach(function (file) {
+      if (imgRefs[kind].length >= IMG_REF_LIMITS[kind]) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        // iPhone-фото весят по 3–10 МБ: сжимаем до 1280 px, иначе запрос обрывается (Load failed)
+        shrinkImage(reader.result, 1280, 0.85).then(function (small) {
+          if (imgRefs[kind].length >= IMG_REF_LIMITS[kind]) return;
+          imgRefs[kind].push(small);
+          renderRefSlots();
+        });
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+  inp.click();
+}
+
+function removeRef(kind, i) {
+  imgRefs[kind].splice(i, 1);
+  renderRefSlots();
+}
+
+function getImageProvider() {
+  var list = (typeof enabledProviders === 'function')
+    ? enabledProviders()
+    : (state.providers || []).filter(function (p) { return p.enabled && p.key; });
+  if (!list.length) return null;
+  return list.find(function (p) { return /aiai/i.test((p.url || '') + (p.name || '')); }) || list[0];
+}
+
+function allRefDataUrls() {
+  return imgRefs.character.concat(imgRefs.scene, imgRefs.style);
+}
+
+function buildRefPrompt(text) {
+  var parts = [text];
+  if (imgRefs.character.length) parts.push('Персонаж: использовать прикреплённые фото персонажа (сохранить лицо и внешность).');
+  if (imgRefs.scene.length) parts.push('Сцена/объект: опираться на референсы сцены.');
+  if (imgRefs.style.length) parts.push('Стиль: повторить стилистику референсов стиля.');
+  return parts.join(' ');
+}
+
+async function runImageGen() {
+  var model = document.getElementById('imgGenModel').value;
+  var size = document.getElementById('imgGenSize').value || '1024x1024';
+  var prompt = (document.getElementById('imgGenPrompt').value || '').trim();
+  var statusEl = document.getElementById('imgGenStatus');
+  var btn = document.getElementById('imgGenBtn');
+  if (!prompt) return toast('Напиши описание', 'error');
+
+  var provider = getImageProvider();
+  if (!provider || !provider.key) return toast('Нет API-ключа', 'error');
+
+  btn.disabled = true;
+  statusEl.textContent = 'Генерирую…';
+
+  try {
+    var base = (provider.url || '').replace(/\/+$/, '');
+    if (!/\/v1$/i.test(base)) {
+      base = base.replace(/\/v1\/.*$/i, '');
+      base = base.replace(/\/$/, '') + '/v1';
+    }
+
+    var refs = allRefDataUrls();
+    var useRefs = IMAGE_REF_MODELS[model] && refs.length > 0;
+    var url, body;
+
+    if (useRefs || model === 'nano-banana-3') {
+      // multimodal chat path
+      url = base + '/chat/completions';
+      var onAsp = document.querySelector('.img-aspect.on');
+      var ratio = (onAsp && onAsp.getAttribute('data-aspect')) || '1:1';
+      var content = [{ type: 'text', text: buildRefPrompt(prompt) + ' Формат кадра: ' + ratio + '.' }];
+      refs.forEach(function (d) {
+        content.push({ type: 'image_url', image_url: { url: d } });
+      });
+      body = {
+        model: model,
+        messages: [{ role: 'user', content: content }],
+        max_tokens: 2048
+      };
+    } else {
+      url = base + '/images/generations';
+      body = {
+        model: model,
+        prompt: prompt,
+        size: size,
+        n: 1,
+        response_format: 'b64_json'
+      };
+    }
+
+    var bodyStr = JSON.stringify(body);
+    var t0 = Date.now();
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 240000) : null;
+    if (typeof keepAwake === 'function') { try { keepAwake(true); } catch (e0) {} }
+    statusEl.textContent = 'Генерирую… (запрос ' + mb(bodyStr.length) + ' МБ, это может занять до минуты)';
+    var resp;
+    try {
+      resp = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + provider.key
+        },
+        body: bodyStr,
+        signal: ctrl ? ctrl.signal : undefined
+      });
+    } catch (netErr) {
+      var secs = Math.round((Date.now() - t0) / 1000);
+      var path = url.replace(/^https?:\/\/[^/]+/, '');
+      if (netErr && netErr.name === 'AbortError') {
+        throw new Error('Таймаут: сервер не ответил за ' + secs + ' с (' + path + ').');
+      }
+      throw new Error('Сеть оборвала запрос через ' + secs + ' с (' + (netErr.message || netErr) + '). Запрос ' + mb(bodyStr.length) + ' МБ → ' + path + '. Если больше 4 МБ, сожми или убери фото; если ~0 с, это блок CORS: у адреса может не быть такого пути.');
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+
+    if (!resp.ok) {
+      var errText = await resp.text();
+      throw new Error(resp.status + ' ' + String(errText).slice(0, 280));
+    }
+
+    var data = await resp.json();
+    var b64 = null;
+    var outUrl = null;
+
+    if (data.data && data.data[0]) {
+      b64 = data.data[0].b64_json || null;
+      outUrl = data.data[0].url || null;
+    }
+    if (!b64 && !outUrl && data.choices && data.choices[0]) {
+      var c = data.choices[0].message || {};
+      if (c.images && c.images[0]) outUrl = c.images[0].url || c.images[0];
+      if (typeof c.content === 'string') {
+        var m1 = c.content.match(/data:image\/[^;]+;base64,([A-Za-z0-9+\/=]+)/);
+        if (m1) b64 = m1[1];
+        var m2 = c.content.match(/https?:\/\/\S+\.(png|jpg|jpeg|webp)/i);
+        if (m2) outUrl = m2[0];
+        // markdown image
+        var m3 = c.content.match(/!\[.*?\]\((data:image\/[^)]+|https?:\/\/[^)]+)\)/);
+        if (m3) {
+          if (m3[1].indexOf('data:') === 0) {
+            var mm = m3[1].match(/base64,(.+)/);
+            if (mm) b64 = mm[1];
+          } else outUrl = m3[1];
+        }
+      }
+    }
+
+    if (!b64 && outUrl) {
+      var imgResp = await fetch(outUrl);
+      var buf = await imgResp.arrayBuffer();
+      var bytes = new Uint8Array(buf);
+      var binary = '';
+      var chunk = 0x8000;
+      for (var i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      b64 = btoa(binary);
+    }
+    if (!b64) throw new Error('Картинка не пришла в ответе');
+
+    var dataUrl = 'data:image/png;base64,' + b64;
+    // 2–4 МБ PNG дважды (сообщение + артефакт) переполняют localStorage: храним JPEG до 1600 px
+    dataUrl = await shrinkImage(dataUrl, 1600, 0.9);
+    var price = IMAGE_PRICES[model] || 0;
+    var chat = getActiveChat();
+    if (!chat) { newChat(); chat = getActiveChat(); }
+
+    var userLine = '🖼 ' + prompt;
+    if (refs.length) userLine += ' · референсов: ' + refs.length;
+
+    chat.messages.push({ role: 'user', content: userLine, ts: Date.now() });
+    chat.messages.push({
+      role: 'ai',
+      content: '',
+      image: dataUrl,
+      provider: (provider.name || 'API') + ' · ' + model,
+      usage: { cost: price, currency: (state.settings && state.settings.currency) || 'BYN' },
+      ts: Date.now()
+    });
+
+    state.artifacts.unshift({
+      id: 'img_' + Date.now(),
+      name: (prompt.slice(0, 40) || 'Картинка'),
+      type: 'image',
+      code: dataUrl,
+      model: model,
+      ts: Date.now()
+    });
+
+    chat.updatedAt = new Date().toISOString();
+    saveState();
+    renderChatList();
+    renderChat();
+    closeModal('imageGenModal');
+    toast('Картинка готова · ' + price + ' ' + ((state.settings && state.settings.currency) || 'BYN'), 'success');
+  } catch (e) {
+    statusEl.textContent = 'Ошибка: ' + (e.message || e);
+    toast('Ошибка генерации', 'error');
+  } finally {
+    btn.disabled = false;
+    if (typeof keepAwake === 'function') { try { keepAwake(false); } catch (e1) {} }
+  }
+}
+
+
+
+/* ===================== VIDEO (v8.3) ===================== */
+// Формат: OpenAI-совместимый Videos API: POST {base}/videos, GET {base}/videos/{id}, GET {base}/videos/{id}/content
+var videoBlobs = {};
+var vgFrame = null;
+
+function mediaPutBlob(id, blob) {
+  return new Promise(function (res) {
+    (mediaDB ? Promise.resolve(mediaDB) : openMediaDB()).then(function (db) {
+      if (!db) return res(false);
+      try {
+        var tx = db.transaction('media', 'readwrite');
+        tx.objectStore('media').put(blob, id);
+        tx.oncomplete = function () { res(true); };
+        tx.onerror = tx.onabort = function () { res(false); };
+      } catch (e) { res(false); }
+    });
+  });
+}
+
+function mediaGetBlob(id) {
+  return new Promise(function (res) {
+    (mediaDB ? Promise.resolve(mediaDB) : openMediaDB()).then(function (db) {
+      if (!db) return res(null);
+      try {
+        var q = db.transaction('media').objectStore('media').get(id);
+        q.onsuccess = function () { res(q.result || null); };
+        q.onerror = function () { res(null); };
+      } catch (e) { res(null); }
+    });
+  });
+}
+
+function attachVideos() {
+  document.querySelectorAll('video[data-vid]').forEach(function (v) {
+    if (v.dataset.ready) return;
+    v.dataset.ready = '1';
+    var id = v.dataset.vid;
+    var show = function (b) { v.src = URL.createObjectURL(b); };
+    if (videoBlobs[id]) return show(videoBlobs[id]);
+    mediaGetBlob(id).then(function (b) {
+      if (b) { videoBlobs[id] = b; show(b); }
+      else v.outerHTML = '<div style="font-size:12px;color:var(--text-mute);padding:8px 0;">Видео удалено из памяти браузера</div>';
+    });
+  });
+}
+var _renderChatOrig = renderChat;
+renderChat = function () { var r = _renderChatOrig.apply(this, arguments); try { attachVideos(); } catch (e) {} return r; };
+
+function openVideoGen(idx) {
+  closePlus();
+  var m = (typeof idx === 'number') ? (getActiveChat() || { messages: [] }).messages[idx] : null;
+  var ta = document.getElementById('vgPrompt'), inp = document.getElementById('promptInput');
+  if (ta && inp && !ta.value) ta.value = inp.value || '';
+  document.getElementById('vgModel').value = state.settings.videoModel || '';
+  document.getElementById('vgJobId').value = '';
+  document.getElementById('vgStatus').textContent = '';
+  vgSetFrame(m && m.image ? m.image : null);
+  openModal('videoGenModal');
+}
+
+function vgSetFrame(dataUrl) {
+  vgFrame = dataUrl;
+  var im = document.getElementById('vgFrameImg');
+  im.style.display = dataUrl ? 'block' : 'none';
+  if (dataUrl) im.src = dataUrl;
+  document.getElementById('vgFrameClear').style.display = dataUrl ? '' : 'none';
+  if (dataUrl) {
+    var t = new Image();
+    t.onload = function () {
+      document.getElementById('vgSize').value = t.naturalHeight > t.naturalWidth * 1.1 ? '720x1280' : (t.naturalWidth > t.naturalHeight * 1.1 ? '1280x720' : '1024x1024');
+    };
+    t.src = dataUrl;
+  }
+}
+
+function vgPickFrame() {
+  var inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = function () {
+    var f = inp.files && inp.files[0];
+    if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function (ev) { shrinkImage(ev.target.result, 1280, 0.85).then(vgSetFrame); };
+    rd.readAsDataURL(f);
+  };
+  inp.click();
+}
+
+async function vfetch(url, init, what) {
+  var r;
+  try { r = await fetch(url, init); }
+  catch (e) { throw new Error((what || 'Запрос') + ': нет связи с сервером (' + (e.message || e) + '). Путь: ' + url.replace(/^https?:\/\/[^/]+/, '')); }
+  if (!r.ok) {
+    var t = ''; try { t = (await r.text()).slice(0, 400); } catch (e2) {}
+    throw new Error((what || 'Запрос') + ': ошибка ' + r.status + ' на ' + url.replace(/^https?:\/\/[^/]+/, '') + (t ? '\n' + t : ''));
+  }
+  return r;
+}
+
+function vidSleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+async function runVideoGen() {
+  var model = document.getElementById('vgModel').value.trim();
+  var secs = document.getElementById('vgSeconds').value;
+  var size = document.getElementById('vgSize').value;
+  var prompt = document.getElementById('vgPrompt').value.trim();
+  var jobInp = document.getElementById('vgJobId');
+  var statusEl = document.getElementById('vgStatus');
+  var btn = document.getElementById('vgBtn');
+  var resume = jobInp.value.trim();
+  if (!resume && !model) return toast('Впиши id модели', 'error');
+  if (!resume && !prompt && !vgFrame) return toast('Напиши описание или выбери кадр', 'error');
+  var provider = getImageProvider();
+  if (!provider || !provider.key) return toast('Нет API-ключа', 'error');
+  state.settings.videoModel = model; saveState();
+
+  var base = (provider.url || '').replace(/\/+$/, '');
+  if (!/\/v1$/i.test(base)) base = base.replace(/\/v1\/.*$/i, '').replace(/\/$/, '') + '/v1';
+  var auth = { 'Authorization': 'Bearer ' + provider.key };
+
+  btn.disabled = true;
+  if (typeof keepAwake === 'function') { try { keepAwake(true); } catch (e0) {} }
+  try {
+    var job, id = resume;
+    if (!id) {
+      statusEl.textContent = 'Отправляю задачу…';
+      var init;
+      if (vgFrame) {
+        var fd = new FormData();
+        fd.append('model', model); fd.append('prompt', prompt); fd.append('seconds', String(secs)); fd.append('size', size);
+        fd.append('input_reference', dataUrlToBlob(vgFrame), 'frame.jpg');
+        init = { method: 'POST', headers: auth, body: fd };
+      } else {
+        init = { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, auth),
+                 body: JSON.stringify({ model: model, prompt: prompt, seconds: String(secs), size: size }) };
+      }
+      job = await (await vfetch(base + '/videos', init, 'Создание задачи')).json();
+      id = job.id || (job.data && job.data.id);
+      if (!id) throw new Error('Сервис не вернул id задачи: ' + JSON.stringify(job).slice(0, 300));
+      jobInp.value = id;
+    }
+    var t0 = Date.now(), fails = 0;
+    for (;;) {
+      try {
+        job = await (await vfetch(base + '/videos/' + id, { headers: auth }, 'Статус')).json();
+        fails = 0;
+      } catch (pe) {
+        if (++fails >= 6) throw pe;
+        statusEl.textContent = 'Связь пропала, пробую снова (' + fails + ')…\nID задачи: ' + id;
+        await vidSleep(5000); continue;
+      }
+      var st = String(job.status || '').toLowerCase();
+      if (/complete|succe|done|finish/.test(st)) break;
+      if (/fail|error|cancel|reject/.test(st)) throw new Error('Сервис не смог сделать видео: ' + JSON.stringify(job.error || job).slice(0, 300));
+      if (Date.now() - t0 > 20 * 60000) throw new Error('Видео не готово за 20 минут. ID задачи: ' + id + ' (нажми «Сгенерировать» позже, чтобы забрать)');
+      statusEl.textContent = 'Генерирую видео… ' + (job.progress != null ? job.progress + '% · ' : '') + Math.round((Date.now() - t0) / 1000) + ' с\nID задачи: ' + id + '\nМожно не закрывать экран; если оборвётся, ID сохранится выше.';
+      await vidSleep(5000);
+    }
+    statusEl.textContent = 'Скачиваю готовое видео…';
+    var blob = null, urlAlt = job.url || job.video_url || (job.output && job.output.url) || (job.data && job.data[0] && job.data[0].url);
+    try {
+      var cr = await vfetch(base + '/videos/' + id + '/content', { headers: auth }, 'Скачивание');
+      if (/json/i.test(cr.headers.get('content-type') || '')) {
+        var cj = await cr.json();
+        urlAlt = cj.url || cj.video_url || (cj.data && cj.data[0] && cj.data[0].url) || urlAlt;
+      } else blob = await cr.blob();
+    } catch (ce) { if (!urlAlt) throw ce; }
+    if (!blob && urlAlt) blob = await (await vfetch(urlAlt, {}, 'Скачивание по ссылке')).blob();
+    if (!blob || !blob.size) throw new Error('Видео пришло пустым. ID задачи: ' + id);
+    if (!/^video\//.test(blob.type)) blob = new Blob([blob], { type: 'video/mp4' });
+
+    var vid = 'vid_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    videoBlobs[vid] = blob;
+    var saved = await mediaPutBlob(vid, blob);
+    var chat = getActiveChat();
+    if (!chat) { newChat(); chat = getActiveChat(); }
+    chat.messages.push({ role: 'user', content: '🎬 ' + (prompt || 'оживить кадр') + ' · ' + secs + ' с', ts: Date.now() });
+    chat.messages.push({ role: 'ai', content: '', video: vid, provider: (provider.name || 'API') + ' · ' + model, ts: Date.now() });
+    chat.updatedAt = new Date().toISOString();
+    saveState(); renderChatList(); renderChat();
+    closeModal('videoGenModal');
+    toast(saved ? 'Видео готово' : 'Видео готово, но в памяти браузера не сохранилось: сохрани его кнопкой 💾', saved ? 'success' : 'error');
+  } catch (e) {
+    statusEl.textContent = 'Ошибка: ' + (e.message || e);
+    toast('Ошибка генерации видео', 'error');
+  } finally {
+    btn.disabled = false;
+    if (typeof keepAwake === 'function') { try { keepAwake(false); } catch (e1) {} }
+  }
+}
+
+async function saveMsgVideo(idx) {
+  var m = (getActiveChat() || { messages: [] }).messages[idx];
+  if (!m || !m.video) return;
+  var blob = videoBlobs[m.video] || await mediaGetBlob(m.video);
+  if (!blob) return toast('Видео не найдено в памяти', 'error');
+  var name = 'myai_' + Date.now() + '.mp4';
+  var file = new File([blob], name, { type: 'video/mp4' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  toast('Видео скачано', 'success');
+}
+
 /* ===================== INIT ===================== */
 function initApp() {
   try {
     loadState();
+    var mediaReady = hydrateMedia();
+    var uiStarted = false;
     applyTheme();
     applyAccent();
     updateHeaderModel();
     renderChatList();
+    mediaReady.then(function () {
+      if (uiStarted && state.chats.length) { try { renderChat(); renderChatList(); } catch (e) {} }
+    });
     setTimeout(function () {
+      Promise.race([mediaReady, new Promise(function (r) { setTimeout(r, 3000); })]).then(startUI);
+    }, 1200);
+    function startUI() {
+      uiStarted = true;
       document.getElementById('splash').classList.add('hidden');
       if (!state.chats.length) newChat();
       else {
@@ -3768,7 +4585,7 @@ function initApp() {
         }
         renderChat();
       }
-    }, 1200);
+    }
     initVoice();
     document.addEventListener('keydown', function (e) {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
